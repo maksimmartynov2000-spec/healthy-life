@@ -243,6 +243,13 @@ h1, h2, h3, p { margin: 0; }
 .inp { display: block; width: 100%; min-height: 54px; border: 0; border-radius: 16px; background: var(--card); padding: 12px 16px; font-size: 17px; }
 .inp.gname { margin-top: 10px; }
 .err { color: var(--danger); font-size: 14.5px; margin: 8px 4px 0; }
+.inp.key { -webkit-text-security: disc; letter-spacing: .5px; }
+.inp.key::placeholder { letter-spacing: 0; }
+.lead.warn { color: var(--text); }
+.btn.off { display: flex; width: fit-content; margin: 14px auto 2px; color: var(--muted); }
+.field { margin: 0 0 4px; }
+.stat.cl .lab { flex: none; overflow-wrap: normal; }
+.stat.cl .val { flex: 1; min-width: 0; text-align: right; }
 .emos { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; }
 .emo-b { height: 46px; border-radius: 14px; background: var(--card); font-size: 22px; line-height: 1; text-align: center; transition: background-color .16s; }
 .emo-b.on { background: var(--acc); }

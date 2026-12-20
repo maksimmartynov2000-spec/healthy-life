@@ -183,5 +183,30 @@ for (const k of ['first', 'log', 'food', 'sport']) ok(MILE_TEXT[k] && MILE_TEXT[
 // в женском роде и на «ты»: без «молодец был», «сделал» и обращения на «вы»
 ok(Object.values(PHRASES).flat().every((t) => !/\b(Вы|вы|вам|вас|ваш\S*)\b/.test(t) && !/(сделал|пришёл|устал|справился|отметил)([ .,!—]|$)/.test(t)), 'фразы на «ты» и в женском роде');
 
+// ---------- копия в облаке ----------
+{
+  const DAY = 86400000, t0 = Date.UTC(2026, 11, 20, 6);
+  ok(Core.hash('') === Core.hash('') && Core.hash('a') !== Core.hash('b') && /^[0-9a-z]+$/.test(Core.hash('проверка')), 'отпечаток: одинаковый для одинакового, разный для разного');
+  ok(Core.hash(JSON.stringify({ a: 1, b: [2, 3] })) === Core.hash(JSON.stringify({ a: 1, b: [2, 3] })), 'отпечаток журнала повторяется');
+  ok(Core.cloudDue(null, t0, 'h1', true) && Core.cloudDue({}, t0, 'h1', true), 'первая копия — сразу');
+  ok(!Core.cloudDue(null, t0, 'h1', false), 'пустой журнал не сохраняется');
+  ok(!Core.cloudDue({ at: t0, hash: 'h1' }, t0 + 30 * DAY, 'h1', true), 'записи не менялись — копия не нужна и через месяц');
+  ok(!Core.cloudDue({ at: t0, hash: 'h1' }, t0 + 6 * DAY + 23 * 3600000, 'h2', true), 'записи менялись, но недели не прошло — рано');
+  ok(Core.cloudDue({ at: t0, hash: 'h1' }, t0 + 7 * DAY, 'h2', true), 'записи менялись и прошла неделя — пора');
+  ok(Core.cloudDue({ at: t0, hash: 'h1' }, t0 - 8 * DAY, 'h2', true), 'часы перевели назад больше чем на неделю — пора');
+  ok(Core.WEEK_MS === 7 * DAY, 'неделя — семь суток');
+  const IP = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15', MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15';
+  ok(Core.devKind(IP, 5) === 'iPhone' && Core.devKind(MAC, 0) === 'Mac' && Core.devKind(MAC, 5) === 'iPad' && Core.devKind('Mozilla/5.0 (Linux; Android 14)', 5) === 'Android' && Core.devKind('', 0) === 'Компьютер', 'вид устройства: iPhone, Mac, iPad (называет себя Mac), Android, компьютер');
+  ok(Core.copyName('iPhone', 'aB3dE9') === 'iphone-aB3dE9.json' && Core.copyName('Компьютер', 'x/../y') === 'pc-xy.json' && /^[a-z]+-[A-Za-z0-9]*\.json$/.test(Core.copyName('iPad', '../../etc')), 'имя копии — только буквы и цифры');
+  const a = Core.blank(), b = Core.blank();
+  a.days['2026-12-01'] = Object.assign(Core.emptyDay(), { food: 7, u: 100 });
+  a.days['2026-12-02'] = Object.assign(Core.emptyDay(), { food: 3, u: 100 });
+  b.days['2026-12-02'] = Object.assign(Core.emptyDay(), { food: 9, u: 200 });
+  b.days['2026-12-03'] = Object.assign(Core.emptyDay(), { sport: 6, u: 100 });
+  const m = Core.mergeAll([a, b]);
+  ok(m.days['2026-12-01'].food === 7 && m.days['2026-12-02'].food === 9 && m.days['2026-12-03'].sport === 6, 'копии с двух устройств складываются: по дню побеждает более поздняя правка');
+  ok(Object.keys(Core.mergeAll([]).days).length === 0 && JSON.stringify(Core.mergeAll([a]).days) === JSON.stringify(Core.clean(a).days), 'ни одной копии — пустой журнал, одна — она сама');
+}
+
 console.log(bad ? '\nНе сошлось: ' + bad + ' из ' + n : 'Всё прошло (' + n + ' проверок)');
 process.exit(bad ? 1 : 0);

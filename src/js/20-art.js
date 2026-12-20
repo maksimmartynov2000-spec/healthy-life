@@ -20,6 +20,7 @@ const ICONS = {
   tag: '<path class="f" d="M3.500 12.200V5a1.500 1.500 0 0 1 1.500-1.500h7.200l8 8a1.500 1.500 0 0 1 0 2.100l-6.600 6.600a1.500 1.500 0 0 1-2.100 0z"/><circle class="d" cx="8" cy="8" r="1.400"/>',
   info: '<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5.500"/><circle class="d" cx="12" cy="7.800" r="1.100"/>',
   heart: '<path class="f" d="M12 20s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.200a4.300 4.300 0 0 1 7.500 2.600C19.500 15.400 12 20 12 20z"/>',
+  cloud: '<path d="M7.300 18.500a4.300 4.300 0 0 1-.700-8.550 5.500 5.500 0 0 1 10.650 1.100 3.750 3.750 0 0 1-.250 7.450z"/>',
   dots: '<circle class="d" cx="5.500" cy="12" r="1.600"/><circle class="d" cx="12" cy="12" r="1.600"/><circle class="d" cx="18.500" cy="12" r="1.600"/>',
 };
 const icon = (name, cls) => '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
