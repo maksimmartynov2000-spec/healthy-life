@@ -1,8 +1,8 @@
 // Balance — служебный файл (service worker): открытие без интернета.
 // Страница — из сети (свежая версия), без сети или за 4 секунды не ответила — из сохранённой копии.
-// Значки и manifest — из копии. Проверка обновления (?upd=) сюда не попадает.
-const CACHE = 'bal-v1';
-const FILES = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
+// Значки, manifest и кадры 3D-Луни — из копии. Проверка обновления (?upd=) сюда не попадает.
+const CACHE = 'bal-v2';
+const FILES = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'luna-jump.webp', 'luna-wave.webp'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

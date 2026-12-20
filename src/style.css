@@ -380,6 +380,7 @@ body[data-tab="intro"] { background: radial-gradient(120% 70% at 50% 0%, #33275F
 .mile.on .mile-bg { opacity: 1; }
 .mile.on .mile-card { opacity: 1; transform: none; }
 .mile-pet { width: 150px; height: 165px; margin: 0 auto 6px; }
+.mile-pet .l3d-box { height: 104%; }
 .mile h2 { font-size: 26px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
 .mile p { font-size: 16px; color: var(--text2); line-height: 1.4; margin: 8px 0 20px; }
 
@@ -615,3 +616,13 @@ html.nosplash #splash { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* 3D-Луня (22-luna3d.js): плоская Луня, поверх — окно в сетку кадров; кадры меняются сдвигом ленты */
+.l3d { position: relative; display: block; width: 100%; height: 100%; }
+.l3d-flat { position: absolute; inset: 0; transition: opacity .25s; }
+.l3d-box { position: absolute; left: 50%; bottom: 0; height: 100%; aspect-ratio: var(--ar); transform: translateX(-50%); overflow: hidden; contain: paint; opacity: 0; transition: opacity .25s; pointer-events: none; }
+.l3d-r { position: absolute; left: 0; top: 0; width: calc(var(--c) * 100%); height: calc(var(--r) * 100%); }
+.l3d-r img { display: block; width: 100%; height: 100%; -webkit-user-drag: none; user-select: none; }
+.l3d.on .l3d-box { opacity: 1; }
+.l3d.on .l3d-flat { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .l3d-flat, .l3d-box { transition: none; } }

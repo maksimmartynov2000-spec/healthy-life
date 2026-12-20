@@ -9,6 +9,7 @@
 //   «уменьшение движения», клавиатура и мышь, самообновление, работа без интернета, скорость на 1500 днях.
 // Заставка: шесть сцен на всех экранах (последний кадр), ход по шагам, касание с 5-й секунды, сама через 10 с,
 //   не та же сцена подряд, «уменьшение движения», нет после самообновления.
+// 3D-Луня (luna3d): кадры совпадают с таблицей, лента шагает ровно на кадр, машет и прыгает, без файла — плоская.
 // Копия в облаке (cloud): GitHub подменён хранилищем в памяти — ключ, первая копия, раз в неделю, сбои, восстановление.
 //   Без подмены любой запрос к GitHub — ошибка проверки: без ключа приложение в сеть не ходит.
 // Скриншоты — в .work/check/ (в git не попадают): посмотреть их глазами.
@@ -27,11 +28,11 @@ const SITE = path.join(ROOT, '.work', 'site');
 fs.rmSync(SITE, { recursive: true, force: true });
 fs.mkdirSync(SITE, { recursive: true });
 const SRC = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-for (const f of ['sw.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(path.join(ROOT, f), path.join(SITE, f));
+for (const f of ['sw.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'luna-jump.webp', 'luna-wave.webp']) fs.copyFileSync(path.join(ROOT, f), path.join(SITE, f));
 // копия сайта: в ней меняем метку и номер версии, чтобы изобразить «вышла новая версия»
 const put = (build, ver) => fs.writeFileSync(path.join(SITE, 'index.html'),
   SRC.replace(/(name="app-build" content=")[^"]*/, '$1' + build).replace(/(name="app-version" content=")[^"]*/, '$1' + (ver || 1)));
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png' };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png', webp: 'image/webp' };
 const server = http.createServer((req, res) => {
   const p = path.join(SITE, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html'));
   if (!p.startsWith(SITE) || !fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
@@ -217,6 +218,7 @@ function layoutProbe(opt) {
   const small = W < 375;
   for (const el of root.querySelectorAll('*')) {
     if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
+    if (el.closest('.l3d-r')) continue; // лента кадров 3D-Луни: видно только окно .l3d-box, остальное обрезано
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || off(el)) continue;
     if (!sheet && el.closest('#sheets, .mile')) continue;
@@ -1524,6 +1526,94 @@ async function cloud() {
   await T.close();
 }
 
+// ======================================================================================================
+// 3D-Луня (версия 4): сетка кадров WebP в приветствии (машет лапкой) и в окне круглой серии (прыгает)
+async function luna3d() {
+  console.log('3D-Луня:');
+  let T = await open(PHONE, { started: false, dpr: 2, tag: '3D приветствие' }), P = T.page;
+  // таблица L3D совпадает с файлами: сетка c × r кадров w × h, в деле n кадров
+  const files = await P.evaluate(() => Promise.all(Object.keys(L3D).map((k) => l3dLoad(k).then(() => {
+    const im = new Image(); im.src = L3D[k].src;
+    return im.decode().then(() => ({ k, nw: im.naturalWidth, nh: im.naturalHeight, a: L3D[k] }));
+  }))));
+  for (const f of files) {
+    eq([f.nw, f.nh], [f.a.c * f.a.w, f.a.r * f.a.h], 'кадры «' + f.k + '»: размер файла совпадает с сеткой в L3D');
+    ok(f.a.n > (f.a.r - 1) * f.a.c && f.a.n <= f.a.c * f.a.r, 'кадры «' + f.k + '»: число кадров помещается в сетку', JSON.stringify(f.a));
+  }
+  ok(fs.statSync(path.join(ROOT, 'luna-jump.webp')).size + fs.statSync(path.join(ROOT, 'luna-wave.webp')).size < 700 * 1024, 'оба файла кадров вместе меньше 700 КБ');
+  // приветствие: 3D-Луня видна вместо плоской и машет один раз
+  await P.waitForSelector('.intro .l3d.on', { timeout: 3000 }).catch(() => {});
+  ok(await P.isVisible('.intro .l3d.on .l3d-box'), 'приветствие: видна 3D-Луня');
+  await P.waitForTimeout(700);
+  const run = () => P.evaluate(() => document.querySelector('.intro .l3d img').getAnimations().length + document.querySelector('.intro .l3d-r').getAnimations().length);
+  eq(await run(), 2, 'приветствие: Луня машет лапкой (обе ленты кадров едут)');
+  await look(T, 'l3d-intro', { wait: 0 });
+  // шаг ленты — ровно один кадр: на любой секунде видно окно ровно в один кадр сетки
+  const frames = await P.evaluate(() => {
+    const el = document.querySelector('.intro .l3d'), a = L3D.wave, box = el.querySelector('.l3d-box').getBoundingClientRect();
+    const im = el.querySelector('img'), r = el.querySelector('.l3d-r');
+    l3dPlay(el, 1);
+    const [ar, ai] = [r.getAnimations()[0], im.getAnimations()[0]];
+    ar.pause(); ai.pause();
+    const got = [];
+    for (const k of [0, 1, a.c - 1, a.c, a.c + 2, a.n - 1]) {
+      const t = (k + 0.5) * 1000 / L3D_FPS;
+      ar.currentTime = t; ai.currentTime = t;
+      const bi = im.getBoundingClientRect();
+      got.push([Math.round((box.left - bi.left) / box.width * 1000) / 1000, Math.round((box.top - bi.top) / box.height * 1000) / 1000]);
+    }
+    ar.play(); ai.play();
+    return { got, want: [0, 1, a.c - 1, a.c, a.c + 2, a.n - 1].map((k) => [k % a.c, Math.floor(k / a.c)]) };
+  });
+  eq(frames.got, frames.want, 'лента кадров шагает ровно на кадр: столбец и строка сетки по времени');
+  await P.waitForTimeout(2600);
+  eq(await run(), 0, 'помахала один раз и встала на первый кадр');
+  await P.tap('.intro-pet');
+  await P.waitForTimeout(150);
+  eq(await run(), 2, 'касание Луни — машет ещё раз');
+  await T.tap('[data-a="start"]');
+  ok(await P.isVisible('#rate-food'), 'после «Начать» — «Сегодня», как раньше');
+  // окно круглой серии: прыгает, пока окно открыто, с паузами
+  await P.evaluate(() => { Cheer.mileShow({ kind: 'log', n: 30 }); });
+  await P.waitForSelector('.mile .l3d.on', { timeout: 3000 }).catch(() => {});
+  ok(await P.isVisible('.mile .l3d.on .l3d-box'), 'окно серии: видна 3D-Луня');
+  await P.waitForTimeout(600);
+  const mrun = () => P.evaluate(() => { const el = document.querySelector('.mile .l3d'); return el ? el.querySelector('img').getAnimations().length : -1; });
+  eq(await mrun(), 1, 'окно серии: Луня прыгает');
+  await look(T, 'l3d-mile', { wait: 0 });
+  const per = await P.evaluate(() => (L3D.jump.n * 1000 / L3D_FPS + L3D.jump.pause));
+  await P.waitForTimeout(per + 200);
+  eq(await mrun(), 1, 'прыгает снова (повтор после паузы)');
+  ok(await P.evaluate(() => { const m = document.querySelector('.mile-pet').getBoundingClientRect(), b = document.querySelector('.mile .l3d-box').getBoundingClientRect(), c = document.querySelector('.mile-card').getBoundingClientRect(); return b.left >= c.left && b.right <= c.right && b.top >= c.top - 1 && Math.abs(b.bottom - m.bottom) < 2; }), 'окно серии: 3D-Луня внутри карточки, ноги на месте плоской');
+  await P.evaluate(() => Cheer.closeMile());
+  await P.waitForTimeout(400);
+  eq(await P.evaluate(() => document.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.closest && !a.effect.target.isConnected).length), 0, 'окно закрылось — кадры остановлены');
+  await T.close();
+
+  // файл кадров не загрузился — плоская Луня, как раньше, без ошибок
+  T = await open(PHONE, { started: false, tag: '3D нет файла', route: true }); P = T.page;
+  await T.ctx.route('**/*.webp', (r) => r.abort());
+  await P.evaluate(() => { localStorage.clear(); location.reload(); });
+  await P.waitForTimeout(900);
+  ok(await P.isVisible('.intro .l3d-flat .bunny') && !(await P.locator('.intro .l3d.on').count()), 'кадры не загрузились — в приветствии плоская Луня');
+  await T.tap('[data-a="start"]');
+  await P.evaluate(() => { Cheer.mileShow({ kind: 'log', n: 7 }); });
+  await P.waitForTimeout(700);
+  ok(await P.isVisible('.mile .l3d-flat .bunny') && !(await P.locator('.mile .l3d.on').count()), 'и в окне серии — плоская Луня');
+  await T.close();
+
+  // «уменьшение движения»: первый кадр, без движения
+  T = await open(PHONE, { started: false, reduced: true, tag: '3D без движения' }); P = T.page;
+  await P.waitForSelector('.intro .l3d.on', { timeout: 3000 }).catch(() => {});
+  await P.waitForTimeout(800);
+  ok(await P.isVisible('.intro .l3d.on .l3d-box'), 'без движения: 3D-Луня видна');
+  eq(await P.evaluate(() => document.querySelector('.intro .l3d img').getAnimations().length), 0, 'без движения: стоит на первом кадре');
+  await P.tap('.intro-pet');
+  await P.waitForTimeout(150);
+  eq(await P.evaluate(() => document.querySelector('.intro .l3d img').getAnimations().length), 0, 'без движения: и касание её не двигает');
+  await T.close();
+}
+
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   URL0 = 'http://127.0.0.1:' + server.address().port + '/';
@@ -1535,6 +1625,7 @@ async function cloud() {
   await run('view', viewAll);
   put('dev', 1);
   await run('scenes', scenarios);
+  await run('luna3d', luna3d);
   await run('splash', splash);
   await run('cloud', cloud);
   put('dev', 1);
