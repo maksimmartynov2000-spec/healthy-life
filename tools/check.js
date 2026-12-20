@@ -1,84 +1,969 @@
-// Проверка шаблона: вид на ширине 393 (iPhone 15) и 744 (iPad mini), светлая и тёмная тема, и самообновление.
-// Запуск: node tools/check.js   (нужен Playwright; скриншоты — в .work/)
+// Проверка приложения в настоящем браузере (Chromium, Playwright).
+//   node tools/check.js          — всё (около 4 минут)
+//   node tools/check.js quick    — только iPhone 12 Pro Max и iPad mini лёжа, сценарии те же
+// Вид: все экраны и окна на 11 размерах экрана — нет прокрутки вбок, ничего за краем, кнопки не меньше 44 px,
+//   поля не мельче 16 px, текст не мельче 12 px, текст не обрезан, окно целиком на экране.
+// Сценарии касаниями: знакомство, оценки (касание, движение пальца, отмена, снять), день отдыха, факторы, заметка,
+//   сохранение, листание дней и недель, будущий день, вопрос после полуночи, календарь (лента в обе стороны,
+//   «К сегодняшнему дню», фактор, год), настройки, факторы и группы, копия в файл и обратно, круглые серии,
+//   «уменьшение движения», клавиатура и мышь, самообновление, работа без интернета, скорость на 1500 днях.
+// Скриншоты — в .work/check/ (в git не попадают): посмотреть их глазами.
 const { chromium } = require('playwright');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const demo = require('./demo.js');
 
+const QUICK = process.argv.includes('quick');
 const ROOT = path.resolve(__dirname, '..');
-const WORK = path.join(ROOT, '.work');
+const WORK = path.join(ROOT, '.work', 'check');
+fs.rmSync(WORK, { recursive: true, force: true });
 fs.mkdirSync(WORK, { recursive: true });
-
-// копия сайта во временной папке: в ней меняем метку, чтобы изобразить «вышла новая версия»
-const SITE = path.join(WORK, 'site');
+const SITE = path.join(ROOT, '.work', 'site');
+fs.rmSync(SITE, { recursive: true, force: true });
 fs.mkdirSync(SITE, { recursive: true });
 const SRC = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const put = (build) => fs.writeFileSync(path.join(SITE, 'index.html'), SRC.replace(/(name="app-build" content=")[^"]*/, '$1' + build));
-
+for (const f of ['sw.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(path.join(ROOT, f), path.join(SITE, f));
+// копия сайта: в ней меняем метку и номер версии, чтобы изобразить «вышла новая версия»
+const put = (build, ver) => fs.writeFileSync(path.join(SITE, 'index.html'),
+  SRC.replace(/(name="app-build" content=")[^"]*/, '$1' + build).replace(/(name="app-version" content=")[^"]*/, '$1' + (ver || 1)));
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png' };
 const server = http.createServer((req, res) => {
   const p = path.join(SITE, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html'));
   if (!p.startsWith(SITE) || !fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(200, { 'Content-Type': TYPES[p.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
   res.end(fs.readFileSync(p));
 });
 
-let fails = 0;
-const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); if (!cond) fails++; };
+let fails = 0, passed = 0;
+const failed = [];
+function ok(cond, what, more) {
+  if (cond) { passed++; return true; }
+  fails++; failed.push(what);
+  console.log('  ✗ ' + what + (more ? ' — ' + more : ''));
+  return false;
+}
+const eq = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), what, 'получили ' + JSON.stringify(a) + ', ждали ' + JSON.stringify(b));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// «сегодня» в проверках — воскресенье 20 декабря 2026, 14:00 по Бали
+const TZ = 'Asia/Makassar';
+const at = (s) => new Date(s + '+08:00').getTime();
+const NOW = at('2026-12-20T14:00:00');
+const TODAY = '2026-12-20', YDAY = '2026-12-19';
+
+const SIZES = [
+  ['i12pm', 428, 926], ['i15', 393, 852], ['small', 320, 568], ['android', 360, 640],
+  ['mini', 744, 1133], ['miniL', 1133, 744], ['pro11', 834, 1194], ['pro11L', 1194, 834],
+  ['air13', 1470, 956, 'mouse'], ['air15', 1710, 1112, 'mouse'], ['i12pmL', 926, 428],
+].filter((s) => !QUICK || s[0] === 'i12pm' || s[0] === 'miniL');
+const PHONE = [428, 926];
+
+let browser, URL0;
+const allErrs = [];
+// открыть приложение: o = {doc, started, now, reduced, mouse, sw, keys: {ключ: значение}, tag}
+async function open(size, o) {
+  o = o || {};
+  const [w, h] = size;
+  const ctx = await browser.newContext({
+    viewport: { width: w, height: h }, deviceScaleFactor: o.dpr || 1, hasTouch: !o.mouse, isMobile: !o.mouse && w < 1200,
+    colorScheme: o.scheme || 'dark', reducedMotion: o.reduced ? 'reduce' : 'no-preference', timezoneId: TZ, locale: 'ru-RU', acceptDownloads: true,
+  });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => allErrs.push((o.tag || '') + ' ' + String(e)));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(m.text())) allErrs.push((o.tag || '') + ' ' + m.text()); });
+  await page.addInitScript((a) => {
+    window.__now = a.now;
+    if (!a.sw) window.__noSw = true;
+    if (!localStorage.getItem('chk:seeded')) {
+      localStorage.setItem('chk:seeded', '1');
+      if (a.doc) localStorage.setItem('bal:doc', JSON.stringify(a.doc));
+      if (a.started) localStorage.setItem('bal:started', '1');
+      for (const k of Object.keys(a.keys || {})) localStorage.setItem('bal:' + k, JSON.stringify(a.keys[k]));
+    }
+  }, { now: o.now === undefined ? NOW : o.now, sw: !!o.sw, doc: o.doc || null, started: o.started !== false && (o.started || !!o.doc), keys: o.keys || null });
+  await page.goto(o.url || URL0);
+  await page.waitForTimeout(250);
+  const cdp = o.mouse ? null : await ctx.newCDPSession(page);
+  const T = {
+    ctx, page, w, h, mouse: !!o.mouse,
+    doc: () => page.evaluate(() => JSON.parse(localStorage.getItem('bal:doc') || 'null')),
+    day: async (d) => { const doc = await T.doc(); return (doc && doc.days[d]) || { food: 0, sport: 0, rest: 0, f: {}, note: '' }; },
+    box: async (sel, n) => {
+      const loc = page.locator(sel).nth(n || 0);
+      // если элемент за экраном или под меню — прокрутить его в середину
+      await loc.evaluate((el) => {
+        const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const hit = y > 0 && y < window.innerHeight ? document.elementFromPoint(x, y) : null;
+        if (!hit || !(el.contains(hit) || hit.contains(el))) el.scrollIntoView({ block: 'center' });
+      });
+      // дождаться, пока элемент встанет на место (окно выезжает, экран доезжает)
+      let b = await loc.boundingBox();
+      for (let i = 0; i < 25; i++) {
+        await page.waitForTimeout(45);
+        const c = await loc.boundingBox();
+        if (b && c && Math.abs(b.x - c.x) < 0.5 && Math.abs(b.y - c.y) < 0.5) { b = c; break; }
+        b = c;
+      }
+      if (!b) throw new Error('нет на экране: ' + sel);
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2, b };
+    },
+    tap: async (sel, n) => { const c = await T.box(sel, n); if (T.mouse) await page.mouse.click(c.x, c.y); else await page.touchscreen.tap(c.x, c.y); await page.waitForTimeout(60); },
+    touch: (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x: Math.round(x), y: Math.round(y), id: 1 }] }),
+    // провести пальцем от (x1, y1) до (x2, y2)
+    swipe: async (x1, y1, x2, y2, steps) => {
+      steps = steps || 6;
+      await T.touch('touchStart', x1, y1);
+      for (let i = 1; i <= steps; i++) { await T.touch('touchMove', x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps); await page.waitForTimeout(16); }
+      await T.touch('touchEnd');
+    },
+    // листнуть день: палец идёт по сцене с зайчиком (dir 1 — следующий день, −1 — предыдущий)
+    flick: async (dir, steps) => {
+      const b = await page.locator('#tswipe .scene').boundingBox(), y = b.y + b.height / 2, x1 = w * (dir > 0 ? 0.78 : 0.28), x2 = w * (dir > 0 ? 0.25 : 0.8);
+      await T.swipe(x1, y, x2, y + 4, steps);
+    },
+    rate: async (k, v) => { await T.tap('#rate-' + k + ' .pl', v - 1); },
+    say: () => page.evaluate(() => { const p = document.querySelector('#tswipe #say'); return p ? p.textContent.replace(/[\u00A0\u2060]/g, (c) => (c === '\u00A0' ? ' ' : '')) : ''; }),
+    text: async (sel) => ((await page.textContent(sel)) || '').replace(/\u2060/g, '').replace(/\u00A0/g, ' ').trim(),
+    shown: () => page.evaluate(() => window.__app.day()),
+    shot: (name) => page.screenshot({ path: path.join(WORK, name + '.png') }),
+    close: () => ctx.close(),
+  };
+  return T;
+}
+
+// ---------- вид: что не так на экране (пустой список — всё хорошо) ----------
+function layoutProbe(opt) {
+  const W = window.innerWidth, H = window.innerHeight, bad = [];
+  const say = (el) => {
+    let s = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : '');
+    const t = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+    return s + (t ? ' «' + t + '»' : '');
+  };
+  if (document.documentElement.scrollWidth > W) bad.push('прокрутка вбок: ' + document.documentElement.scrollWidth + ' > ' + W);
+  const sheet = document.querySelector('.sheet-wrap.on:last-of-type .sheet');
+  const root = sheet || document.querySelector('.mile.on .mile-card') || document.body;
+  const off = (el) => {
+    for (let x = el; x && x !== document.body; x = x.parentElement) {
+      const cs = getComputedStyle(x);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) return true;
+      if (x.hidden || x.getAttribute('aria-hidden') === 'true' && !x.classList.contains('cal-wd') && !x.classList.contains('sky')) return true;
+      if (x.id === 'sparks' || x.classList.contains('pg-nb') || x.classList.contains('sky')) return true;
+    }
+    return false;
+  };
+  const small = W < 375;
+  for (const el of root.querySelectorAll('*')) {
+    if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || off(el)) continue;
+    if (!sheet && el.closest('#sheets, .mile')) continue;
+    const cs = getComputedStyle(el), tag = el.tagName.toLowerCase();
+    if (r.left < -1 || r.right > W + 1) bad.push('за краем экрана: ' + say(el) + ' (' + Math.round(r.left) + '…' + Math.round(r.right) + ')');
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (own) {
+      const fs = parseFloat(cs.fontSize);
+      if (fs < 12) bad.push('текст мельче 12 px: ' + say(el) + ' (' + fs + ')');
+      if ((cs.overflow === 'hidden' || cs.textOverflow === 'ellipsis') && el.scrollWidth > el.clientWidth + 1 && !el.matches('.nm, .lab')) bad.push('текст обрезан: ' + say(el));
+      if (el.scrollWidth > el.clientWidth + 1 && cs.whiteSpace === 'nowrap' && cs.overflow === 'visible' && cs.display !== 'inline') bad.push('текст не помещается: ' + say(el));
+    }
+    if (el.matches('.nm, .lab') && el.scrollWidth > el.clientWidth + 1) bad.push('название обрезано: ' + say(el));
+    if (el.matches('input:not([type=checkbox]):not([type=file]), textarea, select') && parseFloat(cs.fontSize) < 16) bad.push('поле мельче 16 px: ' + say(el));
+    if (el.matches('button, a[href], [role=slider], label.frow, textarea, input:not([type=checkbox]):not([type=file])') && !opt.flat) {
+      // дни календаря и недели на узком телефоне уже 44 px (семь в ряд), зато выше; месяцы в виде «Год» — тоже
+      const min = el.matches('.cd, .wd') ? (small ? 36 : 42) : el.matches('.ym') ? 44 : 44;
+      const side = el.matches('.cd, .wd') ? r.width : Math.min(r.width, r.height);
+      if (side < min - 0.5) bad.push('кнопка меньше ' + min + ' px: ' + say(el) + ' (' + Math.round(r.width) + '×' + Math.round(r.height) + ')');
+      if (el.matches('.cd, .wd') && r.height < 44) bad.push('кнопка ниже 44 px: ' + say(el));
+    }
+  }
+  if (sheet) {
+    const r = sheet.getBoundingClientRect();
+    if (r.top < -1 || r.bottom > H + 1) bad.push('окно не помещается по высоте: ' + Math.round(r.top) + '…' + Math.round(r.bottom) + ' из ' + H);
+    const f = sheet.querySelector('.sheet-f');
+    if (f) { const fr = f.getBoundingClientRect(); if (fr.bottom > H + 1 || fr.top < 0) bad.push('кнопки окна за экраном'); }
+    const x = sheet.querySelector('.sheet-x');
+    if (x) { const xr = x.getBoundingClientRect(); if (xr.top < 0 || xr.right > W) bad.push('крестик окна за экраном'); }
+  }
+  // кнопки не наезжают друг на друга (соседи по общему родителю)
+  const btns = [...root.querySelectorAll('button, .chip, .frow')].filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.height && !off(el) && (sheet || !el.closest('#sheets, .mile')); });
+  for (const a of btns) {
+    for (const b of btns) {
+      if (a === b || a.contains(b) || b.contains(a) || a.parentElement !== b.parentElement) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const ox = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left), oy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+      if (ox > 2 && oy > 2) { bad.push('наезжают: ' + say(a) + ' и ' + say(b)); break; }
+    }
+  }
+  return [...new Set(bad)].slice(0, 12);
+}
+async function look(T, name, opt) {
+  await T.page.waitForTimeout((opt && opt.wait) || 420);
+  const bad = await T.page.evaluate(layoutProbe, opt || {});
+  ok(!bad.length, 'вид ' + name, bad.join('; '));
+  await T.shot(name);
+}
+// внизу страницы последнее не спрятано под меню
+async function bottomFree(T, name) {
+  const r = await T.page.evaluate(async () => {
+    window.scrollTo(0, 1e6);
+    await new Promise((x) => setTimeout(x, 120));
+    const tabs = document.querySelector('#tabs').getBoundingClientRect(), wide = window.innerWidth >= 900;
+    const els = [...document.querySelectorAll('#app button, #app textarea, #app .ver, #app .hint')].filter((e) => e.getBoundingClientRect().height && !e.closest('.pg-nb, [aria-hidden="true"]'));
+    const last = els.map((e) => e.getBoundingClientRect().bottom).reduce((a, b) => Math.max(a, b), 0);
+    window.scrollTo(0, 0);
+    return { wide, last: Math.round(last), top: Math.round(tabs.top), H: window.innerHeight };
+  });
+  ok(r.wide ? r.last <= r.H : r.last <= r.top, 'вид ' + name + ': внизу страницы ничего не спрятано под меню', JSON.stringify(r));
+}
+
+// ======================================================================================================
+async function viewAll() {
+  console.log('Вид на всех экранах:');
+  const seeded = demo(400, NOW);
+  for (const [nm, w, h, kind] of SIZES) {
+    const mouse = kind === 'mouse', sz = [w, h], flat = nm === 'i12pmL';
+    const L = (T, name, o) => look(T, nm + '-' + name, Object.assign({ flat }, o || {}));
+    // знакомство и пустое «Сегодня»
+    let T = await open(sz, { mouse, tag: nm });
+    await L(T, '01-intro');
+    await T.tap('[data-a="start"]');
+    await L(T, '02-today-empty');
+    await bottomFree(T, nm + '-today-empty');
+    await T.tap('.tab[data-id="cal"]');
+    await L(T, '03-cal-empty');
+    await T.close();
+
+    T = await open(sz, { mouse, doc: seeded, tag: nm });
+    const P = T.page;
+    await L(T, '10-today');
+    await bottomFree(T, nm + '-today');
+    await T.rate('food', 9);
+    await P.waitForTimeout(1300);
+    if (await P.locator('.mile').count()) await T.tap('.mile [data-a="mile-ok"].btn');
+    await P.evaluate(() => window.scrollTo(0, 0));
+    await L(T, '11-today-rated');
+    // самая длинная фраза — в облачке и в плашке сверху
+    await P.evaluate(() => { sayText('Не переживай: чтобы набрать 1 кг, нужно съесть примерно 7700 ккал сверх нормы. Один день так не умеет.', true); });
+    await L(T, '12-today-long');
+    const sc = await P.evaluate(() => { const s = document.querySelector('#tswipe .scene'), b = s.querySelector('.say').getBoundingClientRect(), r = s.getBoundingClientRect(); return { h: s.offsetHeight, min: parseFloat(getComputedStyle(s).minHeight), in: b.top >= r.top && b.bottom <= r.bottom + 1 && b.right <= r.right }; });
+    ok(sc.h <= sc.min + 1 && sc.in, nm + ': длинная фраза не растягивает сцену и помещается в ней', JSON.stringify(sc));
+    await P.evaluate(() => { Cheer.island('Если завтра весы покажут больше — это вода: каждый грамм запасённых углеводов держит около 3 г воды.', 'love'); });
+    await L(T, '13-island');
+    await P.evaluate(() => { document.querySelector('#island').click(); });
+    await P.evaluate(() => { Cheer.mileShow({ kind: 'log', n: 30 }); });
+    await P.waitForTimeout(700);
+    await L(T, '14-mile');
+    await P.evaluate(() => Cheer.closeMile());
+    await P.waitForTimeout(350);
+    // будущий день
+    await P.evaluate(() => { setDay(Core.addDays(todayStr(), 2)); render(); });
+    await L(T, '15-future');
+    await P.evaluate(() => { setDay(Core.addDays(todayStr(), -40)); render(); });
+    await L(T, '16-past');
+    await P.evaluate(() => { setDay(todayStr()); render(); });
+    // окна «Сегодня»
+    await T.tap('[data-a="fx-manage"]');
+    await L(T, '20-factors');
+    await T.tap('.sheet [data-a="fx-new"]');
+    await L(T, '21-factor-new');
+    await T.tap('.sheet-wrap.on:last-of-type [data-a="fx-group"][data-v="+"]');
+    await P.keyboard.type('Тренировки');
+    await T.tap('.sheet-wrap.on:last-of-type [data-a="seg"][data-v="lv"]');
+    await T.tap('.sheet-wrap.on:last-of-type [data-a="fx-save"]');
+    await L(T, '22-factor-error');
+    await P.evaluate(() => closeSheet());
+    await P.waitForTimeout(380);
+    await T.tap('.sheet [data-a="fx-edit"]');
+    await L(T, '23-factor-edit');
+    await P.evaluate(() => closeSheet());
+    await P.waitForTimeout(380);
+    await T.tap('.sheet [data-a="group-edit"]');
+    await L(T, '24-group');
+    await P.evaluate(() => { closeSheet(); closeSheet(); });
+    await P.waitForTimeout(380);
+    // вопрос после полуночи
+    await P.evaluate((t) => { window.__now = t; const y = DOC.days[Core.addDays(todayStr(), -1)]; if (y) { y.sport = 0; y.rest = 0; } __app.nightAsk(); }, at('2026-12-20T01:30:00'));
+    ok(await P.locator('.sheet-wrap.on').count() === 1, nm + ': ночной вопрос показан');
+    await L(T, '25-night');
+    await P.evaluate((t) => { closeSheet(); window.__now = t; }, NOW);
+    await P.waitForTimeout(380);
+    // календарь
+    await T.tap('.tab[data-id="cal"]');
+    await L(T, '30-cal');
+    const todayVis = await P.evaluate(() => { const c = document.querySelector('.cd.now').getBoundingClientRect(), t = document.querySelector('#tabs').getBoundingClientRect(), hd = document.querySelector('.cal-head').getBoundingClientRect(); return c.top >= hd.bottom - 1 && c.bottom <= (window.innerWidth >= 900 ? window.innerHeight : t.top); });
+    ok(todayVis, nm + ': календарь открывается на сегодняшнем дне, он виден целиком');
+    await T.tap('[data-a="cal-fx"]');
+    await L(T, '31-cal-pick');
+    await T.tap('.sheet [data-a="cal-fx-pick"][data-id="fBadSleep"]');
+    await L(T, '32-cal-factor');
+    await T.tap('[data-a="cal-fx"]');
+    await T.tap('.sheet [data-a="cal-fx-pick"][data-id="fStress01"]');
+    await L(T, '33-cal-factor-lv');
+    await T.tap('[data-a="cal-fx-x"]');
+    await T.tap('[data-a="cal-mode"][data-id="y"]');
+    await L(T, '34-cal-year');
+    await T.tap('[data-a="cal-fx"]');
+    await T.tap('.sheet [data-a="cal-fx-pick"][data-id="fPeriod01"]');
+    await L(T, '35-cal-year-factor');
+    await T.tap('[data-a="cal-fx-x"]');
+    await P.evaluate(() => window.scrollTo(0, 0));
+    await P.waitForTimeout(250);
+    await L(T, '36-cal-year-back');
+    await T.tap('[data-a="cal-mode"][data-id="m"]');
+    // настройки и их окна
+    await T.tap('.tab[data-id="set"]');
+    await L(T, '40-settings');
+    await bottomFree(T, nm + '-settings');
+    await T.tap('[data-a="pet-name"]');
+    await L(T, '41-pet-name');
+    await P.evaluate(() => closeSheet());
+    await P.waitForTimeout(380);
+    await T.tap('[data-a="how"]');
+    await L(T, '42-how');
+    await P.evaluate(() => closeSheet());
+    await P.waitForTimeout(380);
+    const copy = demo(430, NOW);
+    copy.days['2026-12-18'] = { food: 2, sport: 2, rest: 0, f: {}, note: '', u: Date.now() + 1e6 };
+    copy.factors.fNew00001 = { id: 'fNew00001', name: 'Мало воды', emo: '💧', g: '', k: 'yn', o: 9, u: 1 };
+    await P.evaluate((t) => importPreview(t), JSON.stringify({ app: 'balance', v: 1, doc: copy }));
+    await L(T, '43-import');
+    await T.tap('.sheet [data-a="load-yes"]');
+    await L(T, '44-toast-undo', { wait: 500 });
+    await T.close();
+  }
+}
+
+// ======================================================================================================
+async function scenarios() {
+  const PH = await browser.newContext().then(async (c) => { const p = await c.newPage(); await p.goto(URL0); const r = await p.evaluate(() => ({ PHRASES, MILE_TEXT })); await c.close(); return r; });
+  const inSet = (text, kind) => PH.PHRASES[kind].map((t) => t.replace('{name}', 'Луня')).includes(text);
+  let T, P;
+
+  console.log('Знакомство, оценки, факторы, заметка:');
+  T = await open(PHONE, { tag: 'первый запуск' }); P = T.page;
+  ok(await P.isVisible('.intro') && !(await P.isVisible('#tabs')), 'первый запуск: приветствие, меню ещё нет');
+  await T.tap('[data-a="start"]');
+  ok(await P.isVisible('#tabs') && await P.isVisible('#rate-food'), 'после «Начать» — экран «Сегодня»');
+  eq(await T.text('h1.dh'), 'Сегодня', 'заголовок «Сегодня»');
+  eq(await T.text('.eyebrow'), 'Воскресенье · 20 декабря', 'над заголовком — день недели и дата');
+  eq(await T.say(), 'Привет! Как проходит день?', 'днём зайчик здоровается');
+  eq(await P.locator('.fx-empty .chip.sug').count(), 7, 'семь готовых факторов предложены');
+  await T.tap('.fx-empty .chip.sug', 0);
+  eq(await P.locator('#tswipe .fx .chip[data-a="fx"]').count(), 1, 'готовый фактор добавился касанием');
+  // первая оценка
+  await T.rate('food', 9);
+  eq((await T.day(TODAY)).food, 9, 'питание 9 сохранено');
+  ok(inSet(await T.say(), 'foodHi'), 'после высокой оценки — поздравление', await T.say());
+  eq(await T.text('#rate-food .rate-v b'), '9', 'оценка видна на карточке');
+  eq(await P.locator('#rate-food .pl.on').count(), 9, 'шкала закрашена до 9');
+  ok(await P.evaluate(() => !!document.querySelector('#week .wd.sel .disc i').style.background), 'левая половинка кружка недели закрасилась');
+  await P.waitForSelector('.mile.on', { timeout: 2500 }).catch(() => {});
+  ok(await P.isVisible('.mile.on'), 'первая оценка — окно «Первая отметка»');
+  await look(T, 'sc-first-mile', { wait: 700 });
+  await T.tap('.mile .btn[data-a="mile-ok"]');
+  await P.waitForTimeout(400);
+  eq(await P.locator('.mile').count(), 0, 'окно закрылось по «Ура!»');
+  // движение пальца по шкале
+  let a = await T.box('#rate-sport .pl', 2), b = await T.box('#rate-sport .pl', 6);
+  await T.swipe(a.x, a.y, b.x, b.y, 8);
+  await P.waitForTimeout(150);
+  eq((await T.day(TODAY)).sport, 7, 'провели пальцем от 3 до 7 — спорт 7');
+  ok(await P.locator('#sparks .pt').count() > 0, 'из-под пальца летят искры');
+  eq(await T.shown(), TODAY, 'движение по шкале не листает день');
+  // палец ушёл в прокрутку: оценка не меняется
+  a = await T.box('#rate-sport .pl', 1);
+  await T.touch('touchStart', a.x, a.y);
+  await P.waitForTimeout(30);
+  await T.touch('touchCancel');
+  await P.waitForTimeout(120);
+  eq((await T.day(TODAY)).sport, 7, 'касание прервано — оценка прежняя');
+  eq(await P.locator('#rate-sport .pl.on').count(), 7, 'и шкала вернулась');
+  // повторное касание той же оценки
+  await P.waitForTimeout(800);
+  await T.rate('sport', 4);
+  await T.rate('sport', 4);
+  eq((await T.day(TODAY)).sport, 4, 'двойное касание подряд не снимает оценку');
+  await P.waitForTimeout(800);
+  await T.rate('sport', 4);
+  eq((await T.day(TODAY)).sport, 0, 'повторное касание той же оценки снимает её');
+  eq(await T.text('#rate-sport .rate-v'), 'нет оценки', 'на карточке — «нет оценки»');
+  // день отдыха
+  await T.tap('#rate-sport .chip.rest');
+  let x = await T.day(TODAY);
+  ok(x.rest === 1 && x.sport === 0, 'день отдыха отмечен');
+  eq(await T.text('#rate-sport .rate-v'), 'отдых', 'на карточке — «отдых»');
+  ok(inSet(await T.say(), 'rest'), 'после дня отдыха — фраза про отдых', await T.say());
+  eq(await P.evaluate(() => getComputedStyle(document.querySelectorAll('#week .wd.sel .disc i i, #week .wd.sel .disc > i')[1]).backgroundColor), 'rgb(164, 147, 242)', 'правая половинка — цвета отдыха');
+  await P.waitForTimeout(800);
+  await T.rate('sport', 6);
+  x = await T.day(TODAY);
+  ok(x.rest === 0 && x.sport === 6, 'оценка спорта снимает день отдыха');
+  // факторы
+  await T.tap('[data-a="fx-new"]');
+  await T.tap('.sheet [data-a="fx-ready"]', 2);
+  await P.waitForTimeout(400);
+  eq(await P.locator('#tswipe .fx .chip[data-a="fx"]').count(), 2, 'второй готовый фактор — из окна «Новый фактор»');
+  await T.tap('#tswipe .chip[data-a="fx"]', 0);
+  const fid = await P.getAttribute('#tswipe .chip[data-a="fx"]', 'data-id');
+  eq((await T.day(TODAY)).f[fid], 1, 'фактор отмечен касанием');
+  ok(await P.evaluate(() => document.querySelector('#tswipe .chip[data-a="fx"]').classList.contains('on')), 'плашка фактора горит');
+  await T.tap('#tswipe .chip[data-a="fx"]', 0);
+  eq((await T.day(TODAY)).f[fid], undefined, 'второе касание снимает фактор');
+  // свой фактор с силой и новой группой
+  await T.tap('#tswipe .chip.add');
+  await P.fill('.sheet #fx-name', 'Мало воды');
+  await T.tap('.sheet [data-a="fx-emo"]', 3);
+  await T.tap('.sheet [data-a="seg"][data-v="lv"]');
+  eq(await P.inputValue('.sheet #fx-name'), 'Мало воды', 'перерисовка окна не стирает набранное');
+  await T.tap('.sheet [data-a="fx-group"][data-v="+"]');
+  await P.fill('.sheet [data-f="gname"]', 'Привычки');
+  ok(await P.evaluate(() => { const t = document.querySelector('#toast'); if (!t.classList.contains('on')) return true; const b = document.querySelector('.sheet [data-a="fx-save"]').getBoundingClientRect(), r = t.getBoundingClientRect(); return r.bottom <= b.top + 1 && getComputedStyle(t).pointerEvents === 'none'; }), 'сообщение не закрывает кнопку окна');
+  await T.tap('.sheet [data-a="fx-save"]');
+  await P.waitForTimeout(400);
+  let doc = await T.doc();
+  const water = Object.values(doc.factors).find((f) => f.name === 'Мало воды');
+  ok(water && water.k === 'lv' && water.emo && doc.groups[water.g] && doc.groups[water.g].name === 'Привычки', 'свой фактор с силой 1–3 в новой группе создан');
+  const wsel = '#tswipe .chip[data-id="' + water.id + '"]';
+  const lv = [];
+  for (let i = 0; i < 4; i++) { await T.tap(wsel); lv.push((await T.day(TODAY)).f[water.id] || 0); }
+  eq(lv, [1, 2, 3, 0], 'сила фактора: 1 → 2 → 3 → снято');
+  await T.tap(wsel); await T.tap(wsel);
+  // тот же фактор второй раз не создаётся
+  await T.tap('#tswipe .chip.add');
+  await P.fill('.sheet #fx-name', '  мало ВОДЫ ');
+  await T.tap('.sheet [data-a="fx-save"]');
+  eq(await T.text('.sheet .err'), 'Такой фактор уже есть', 'такой же фактор второй раз не создаётся');
+  await P.fill('.sheet #fx-name', '   ');
+  await T.tap('.sheet [data-a="fx-save"]');
+  eq(await T.text('.sheet .err'), 'Напиши название', 'пустое название не принимается');
+  await P.keyboard.press('Escape');
+  await P.waitForTimeout(400);
+  eq(await P.locator('.sheet-wrap').count(), 0, 'Escape закрывает окно');
+  // заметка
+  await P.fill('#note', 'Гуляла час, ужин лёгкий.');
+  await P.waitForTimeout(950);
+  eq((await T.day(TODAY)).note, 'Гуляла час, ужин лёгкий.', 'заметка сохраняется сама');
+  await P.evaluate(() => document.activeElement.blur());
+  await look(T, 'sc-day-filled');
+  // всё на месте после перезапуска
+  await P.reload();
+  await P.waitForTimeout(300);
+  x = await T.day(TODAY);
+  ok(x.food === 9 && x.sport === 6 && x.f[water.id] === 2 && x.note === 'Гуляла час, ужин лёгкий.', 'после перезапуска всё на месте', JSON.stringify(x));
+  eq(await P.inputValue('#note'), 'Гуляла час, ужин лёгкий.', 'заметка видна после перезапуска');
+  eq(await T.text('#rate-food .rate-v b'), '9', 'оценка видна после перезапуска');
+  eq(await T.say(), 'День отмечен. Спасибо, что зашла!', 'день отмечен — зайчик благодарит');
+  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .bunny').classList.contains('joy')), 'при высоких оценках зайчик улыбается');
+  // касание зайчика
+  await T.tap('#tswipe .pet');
+  ok(inSet(await T.say(), 'tap'), 'касание зайчика — он отвечает', await T.say());
+  // плашка сверху, когда зайчика не видно
+  await P.evaluate(() => window.scrollTo(0, 500));
+  await P.waitForTimeout(21000 - 20000 > 0 ? 300 : 0);
+  await P.evaluate(() => { Cheer.score('food', todayStr(), 3, false, null, false); });
+  await P.waitForTimeout(300);
+  ok(await P.evaluate(() => document.querySelector('#island').classList.contains('on')), 'зайчика не видно — фраза плашкой сверху');
+  await T.close();
+
+  console.log('Листание дней и недель:');
+  T = await open(PHONE, { doc: demo(60, NOW), tag: 'листание' }); P = T.page;
+  await T.flick(-1);
+  await P.waitForTimeout(600);
+  eq(await T.shown(), YDAY, 'свайп вправо — вчерашний день');
+  eq(await T.text('h1.dh'), 'Вчера', 'заголовок «Вчера»');
+  eq(await P.locator('.pg-nb').count(), 0, 'после листания лишних копий экрана не осталось');
+  ok(await P.isVisible('[data-a="t-today"]'), 'появилась кнопка «Сегодня»');
+  await T.swipe(250, 300, 262, 520);
+  await P.waitForTimeout(300);
+  eq(await T.shown(), YDAY, 'движение вниз день не листает');
+  await T.flick(1); await P.waitForTimeout(600);
+  await T.flick(1); await P.waitForTimeout(600);
+  eq(await T.shown(), '2026-12-21', 'два свайпа влево — завтра');
+  eq(await T.text('h1.dh'), 'Завтра', 'заголовок «Завтра»');
+  ok(!(await P.locator('#tswipe #rate-food').count()) && !(await P.locator('#tswipe #note').count()), 'на будущий день оценки не ставятся');
+  eq(await T.say(), 'Этот день ещё впереди. Я пока посплю.', 'на будущем дне зайчик спит');
+  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .bunny').classList.contains('sleep')), 'зайчик спит');
+  await look(T, 'sc-future');
+  await T.tap('[data-a="t-today"]'); await P.waitForTimeout(600);
+  eq(await T.shown(), TODAY, 'кнопка «Сегодня» возвращает');
+  let wb = await T.box('#week');
+  await T.swipe(wb.x - 100, wb.y, wb.x + 110, wb.y + 3); await P.waitForTimeout(650);
+  eq(await T.shown(), '2026-12-13', 'свайп по неделе — на неделю назад, тот же день недели');
+  eq(await T.text('h1.dh'), '13 декабря', 'заголовок — дата');
+  eq(await T.text('.eyebrow'), 'Воскресенье', 'над заголовком — день недели');
+  await T.tap('#week .wd', 2); await P.waitForTimeout(600);
+  eq(await T.shown(), '2026-12-09', 'касание дня в неделе открывает его');
+  eq(await P.locator('.pg-nb').count(), 0, 'после листаний лишних копий нет');
+  // прошлый день можно править, зайчик при этом молчит (день старше вчерашнего)
+  const before = await T.say();
+  await T.rate('food', 10);
+  eq((await T.day('2026-12-09')).food, 10, 'прошлый день можно оценить');
+  await P.waitForTimeout(1300);
+  ok(!(await P.locator('.mile').count()) && !(await P.locator('#sparks .pt').count()), 'старые дни заполняются молча: ни искр, ни окон');
+  ok(!inSet(await T.say(), 'foodHi'), 'и без фраз-поздравлений', before + ' → ' + await T.say());
+  await T.tap('.tab[data-id="today"]'); await P.waitForTimeout(600);
+  eq(await T.shown(), TODAY, 'вкладка «Сегодня» возвращает к сегодняшнему дню');
+  // быстрые свайпы подряд ничего не ломают
+  for (let i = 0; i < 6; i++) { await T.flick(-1, 3); await P.waitForTimeout(40); }
+  await P.waitForTimeout(900);
+  const dd = await T.shown();
+  ok(dd < TODAY && (await P.locator('.pg-nb').count()) === 0 && (await P.locator('#tswipe').count()) === 1, 'шесть быстрых свайпов подряд — экран цел', dd);
+  await T.close();
+
+  console.log('После полуночи:');
+  const night = at('2026-12-20T01:30:00');
+  T = await open(PHONE, { doc: demo(0, NOW), started: true, now: night, tag: 'ночь' }); P = T.page;
+  await P.waitForSelector('.sheet-wrap.on', { timeout: 2000 }).catch(() => {});
+  eq(await T.text('.sheet h2').catch(() => ''), 'Это за 19 декабря (сб)?', 'ночью приложение спрашивает с датой и днём недели');
+  eq((await P.locator('.sheet-f .btn').allTextContents()).map((t) => t.replace(/\u00A0/g, ' ')), ['Да, за 19 декабря', 'Нет, за 20 декабря (вс)'], 'два ответа с датами');
+  await look(T, 'sc-night');
+  await T.tap('.sheet [data-a="night-yes"]'); await P.waitForTimeout(450);
+  eq(await T.shown(), YDAY, '«Да» открывает вчерашний день');
+  eq(await T.text('h1.dh'), 'Вчера', 'и заголовок «Вчера»');
+  await T.rate('food', 8);
+  eq((await T.day(YDAY)).food, 8, 'оценка ушла во вчерашний день');
+  await P.reload(); await P.waitForTimeout(900);
+  eq(await P.locator('.sheet-wrap').count(), 0, 'второй раз за ночь не спрашивает');
+  await T.close();
+  T = await open(PHONE, { doc: demo(0, NOW), started: true, now: night, tag: 'ночь-нет' }); P = T.page;
+  await P.waitForSelector('.sheet-wrap.on', { timeout: 2000 }).catch(() => {});
+  await T.tap('.sheet [data-a="night-no"]'); await P.waitForTimeout(450);
+  eq(await T.shown(), TODAY, '«Нет» оставляет сегодняшний день');
+  await T.close();
+  const full = demo(0, NOW); full.days[YDAY] = { food: 7, sport: 0, rest: 1, f: {}, note: '', u: 1 };
+  T = await open(PHONE, { doc: full, started: true, now: night, tag: 'ночь-отмечено' }); P = T.page;
+  await P.waitForTimeout(900);
+  eq(await P.locator('.sheet-wrap').count(), 0, 'вчера уже отмечено — не спрашивает');
+  await T.close();
+  T = await open(PHONE, { doc: demo(0, NOW), started: true, now: at('2026-12-20T04:10:00'), tag: 'утро' }); P = T.page;
+  await P.waitForTimeout(900);
+  eq(await P.locator('.sheet-wrap').count(), 0, 'после 4 утра не спрашивает');
+  eq(await T.say(), 'Уже поздно. Отметим день — и спать?', 'в 4 утра зайчик зовёт спать');
+  await T.close();
+  T = await open(PHONE, { now: night, tag: 'ночь-знакомство' }); P = T.page;
+  await P.waitForTimeout(900);
+  eq(await P.locator('.sheet-wrap').count(), 0, 'на приветствии ночью не спрашивает');
+  await T.close();
+
+  console.log('Календарь:');
+  const big = demo(400, NOW);
+  T = await open(PHONE, { doc: big, tag: 'календарь' }); P = T.page;
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  const months0 = await P.locator('.cal-m').count();
+  ok(await P.evaluate(() => window.scrollY > 500), 'календарь открыт на сегодняшнем месяце, прошлое выше');
+  ok(!(await P.evaluate(() => document.querySelector('.cal-back').classList.contains('on'))), 'сегодня на экране — кнопки возврата нет');
+  eq(await P.evaluate(() => document.querySelectorAll('.cd.now').length), 1, 'сегодняшний день отмечен один');
+  // цвета половинок совпадают с оценками
+  const d19 = big.days[YDAY];
+  if (d19) {
+    const col = await P.evaluate((d) => [...document.querySelectorAll('.cd[data-d="' + d + '"] .disc > i')].map((i) => i.style.background), YDAY);
+    const exp = await P.evaluate((x) => { const h = Core.halves(x); const t = document.createElement('i'); return [h.l, h.r].map((c) => { t.style.background = c; return t.style.background; }); }, d19);
+    eq(col, exp, 'кружок дня: слева цвет питания, справа — спорта или отдыха');
+  }
+  // лента вверх: дописывается, место не прыгает
+  const headH = await P.evaluate(() => document.querySelector('.cal-head').offsetHeight);
+  const topMonth = () => P.evaluate((hh) => { for (const s of document.querySelectorAll('.cal-m')) { const r = s.getBoundingClientRect(); if (r.bottom > hh + 30) return s.dataset.m + ':' + Math.round(r.top); } return ''; }, headH);
+  for (let i = 0; i < 14; i++) { await P.mouse.wheel(0, -1400); await P.waitForTimeout(70); }
+  await P.waitForTimeout(250);
+  const m1 = await P.locator('.cal-m').count();
+  ok(m1 > months0, 'лента вверх дописывается: ' + months0 + ' → ' + m1 + ' месяцев');
+  let tm1 = await topMonth();
+  await P.evaluate(() => window.scrollTo(0, 300)); await P.waitForTimeout(60);
+  tm1 = await topMonth();
+  await P.waitForTimeout(350);
+  let tm2 = await topMonth();
+  ok(tm1.split(':')[0] === tm2.split(':')[0] && Math.abs(tm1.split(':')[1] - tm2.split(':')[1]) < 3, 'когда лента дописалась сверху, экран остался на месте', tm1 + ' → ' + tm2);
+  ok(await P.evaluate(() => { const b = document.querySelector('.cal-back'); return b.classList.contains('on') && !b.classList.contains('up'); }), 'ушли в прошлое — появилась «К сегодняшнему дню»');
+  await look(T, 'sc-cal-past');
+  await T.tap('.cal-back'); await P.waitForTimeout(1300);
+  ok(await P.evaluate(() => { const c = document.querySelector('.cd.now').getBoundingClientRect(); return c.top > 0 && c.bottom < window.innerHeight; }), '«К сегодняшнему дню» возвращает к сегодня');
+  ok(!(await P.evaluate(() => document.querySelector('.cal-back').classList.contains('on'))), 'и кнопка прячется');
+  // лента вниз
+  for (let i = 0; i < 14; i++) { await P.mouse.wheel(0, 1600); await P.waitForTimeout(70); }
+  await P.waitForTimeout(250);
+  ok(await P.locator('.cal-m').count() > m1, 'лента вниз тоже дописывается');
+  ok(await P.evaluate(() => { const b = document.querySelector('.cal-back'); return b.classList.contains('on') && b.classList.contains('up'); }), 'ушли в будущее — кнопка возврата со стрелкой вверх');
+  eq(await P.locator('.cd.fut .disc i[style]').count(), 0, 'у будущих дней кружки пустые');
+  // далеко в прошлое: предел есть, ничего не ломается
+  await P.evaluate(async () => { for (let i = 0; i < 40; i++) { window.scrollTo(0, 0); await new Promise((r) => setTimeout(r, 30)); } });
+  await P.waitForTimeout(300);
+  const far = await P.evaluate(() => ({ n: document.querySelectorAll('.cal-m').length, first: document.querySelector('.cal-m').dataset.m }));
+  ok(far.first <= '2006-12' && far.n <= 500, 'лента не длиннее 20 лет назад: первый месяц ' + far.first + ', всего ' + far.n);
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(1500);
+  ok(await P.evaluate(() => { const c = document.querySelector('.cd.now').getBoundingClientRect(); return c.top > 0 && c.bottom < window.innerHeight; }), 'вкладка «Календарь» из далёкого прошлого возвращает к сегодня');
+  // касание дня
+  await T.tap('.cd[data-d="2026-12-03"]'); await P.waitForTimeout(350);
+  ok(await P.isVisible('#rate-food') && (await T.shown()) === '2026-12-03', 'касание дня открывает его в «Сегодня»');
+  eq(await T.text('h1.dh'), '3 декабря', 'заголовок — дата дня');
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  ok(await P.evaluate(() => document.querySelector('.cd[data-d="2026-12-03"]').classList.contains('sel')), 'открытый день отмечен в календаре');
+  // фактор
+  await T.tap('[data-a="cal-fx"]'); await P.waitForTimeout(350);
+  eq(await P.locator('.sheet [data-a="cal-fx-pick"]').count(), 7, 'в окне — все факторы');
+  const y0 = await P.evaluate(() => window.scrollY);
+  await T.tap('.sheet [data-a="cal-fx-pick"][data-id="fBadSleep"]'); await P.waitForTimeout(450);
+  const total = Object.values(big.days).filter((v) => v.f.fBadSleep).length;
+  eq(await T.text('.cal-tools .fxsel em'), String(total), 'у выбранного фактора — сколько дней с ним');
+  const hit = await P.evaluate(() => { const hits = [...document.querySelectorAll('.cd.hit')].map((c) => c.dataset.d); const doc = JSON.parse(localStorage.getItem('bal:doc')); const all = [...document.querySelectorAll('.cd[data-d]')].map((c) => c.dataset.d); return { hits: hits.length, want: all.filter((d) => doc.days[d] && doc.days[d].f.fBadSleep).length, dim: +getComputedStyle(document.querySelector('.cd:not(.hit):not(.blank)')).opacity }; });
+  ok(hit.hits === hit.want && hit.hits > 0, 'подсвечены ровно дни с фактором (' + hit.hits + ')');
+  ok(hit.dim < 0.5, 'остальные дни погасли', String(hit.dim));
+  ok(Math.abs((await P.evaluate(() => window.scrollY)) - y0) < 3, 'выбор фактора не сдвигает календарь');
+  await look(T, 'sc-cal-factor');
+  await T.tap('[data-a="cal-fx"]'); await P.waitForTimeout(350);
+  await T.tap('.sheet [data-a="cal-fx-pick"][data-id="fStress01"]'); await P.waitForTimeout(450);
+  ok(await P.locator('.cd.hit .lvd').count() > 0, 'у фактора с силой видна сила дня');
+  // год
+  await T.tap('[data-a="cal-mode"][data-id="y"]'); await P.waitForTimeout(450);
+  ok(await P.locator('.cal-y').count() >= 2 && await P.evaluate(() => { const c = document.querySelector('.ym.cur').getBoundingClientRect(); return c.top > 0 && c.bottom <= window.innerHeight; }), 'вид «Год»: текущий месяц на экране');
+  ok(await P.locator('.md.hit').count() > 0, 'фактор подсвечен и в виде «Год»');
+  await T.tap('.cal-tools .x'); await P.waitForTimeout(350);
+  eq(await P.locator('.cal.hl').count(), 0, 'крестик у фактора показывает все дни');
+  await T.tap('.ym[data-m="2026-03"]'); await P.waitForTimeout(450);
+  ok(await P.evaluate((hh) => { const s = document.querySelector('.cal-m[data-m="2026-03"]'); if (!s) return false; const r = s.getBoundingClientRect(); return r.top >= hh - 6 && r.top < hh + 60; }, headH), 'касание месяца в году открывает его в виде «Месяц»');
+  await T.tap('[data-a="cal-mode"][data-id="y"]'); await P.waitForTimeout(450);
+  await P.reload(); await P.waitForTimeout(350);
+  ok(await P.locator('.cal-y').count() > 0, 'приложение помнит вкладку и вид календаря');
+  await T.close();
+
+  console.log('Настройки, факторы и группы:');
+  T = await open(PHONE, { doc: demo(40, NOW), tag: 'настройки' }); P = T.page;
+  await T.tap('.tab[data-id="set"]');
+  ok((await T.text('.ver')) === 'Balance · версия 1', 'в настройках — «версия 1»');
+  ok(!/dev|·[0-9a-f]{8}|undefined|null|NaN/.test(await P.evaluate(() => document.body.innerText)), 'технических надписей на экране нет');
+  await T.tap('[data-a="pet-name"]'); await P.waitForTimeout(350);
+  await P.fill('.sheet [data-f="name"]', 'Пушинка');
+  await P.keyboard.press('Enter'); await P.waitForTimeout(400);
+  eq(await T.text('.pet-t b'), 'Пушинка', 'имя зайчика меняется (Enter в поле)');
+  await T.tap('[data-a="pet-name"]'); await P.waitForTimeout(350);
+  await P.fill('.sheet [data-f="name"]', '   ');
+  await T.tap('.sheet [data-a="pet-save"]'); await P.waitForTimeout(400);
+  eq(await T.text('.pet-t b'), 'Луня', 'пустое имя — снова «Луня»');
+  // поздравления выключаются
+  await T.tap('.sw'); await P.waitForTimeout(100);
+  eq((await T.doc()).set.cheer, 0, 'поздравления выключены');
+  await T.tap('.tab[data-id="today"]');
+  await T.rate('food', 10); await P.waitForTimeout(1300);
+  ok(!(await P.locator('.mile').count()) && !(await P.locator('#sparks .pt').count()) && (await T.say()) === 'Питание отмечено. А как со спортом?', 'с выключенными поздравлениями — без фраз, искр и окон', await T.say());
+  await T.tap('.tab[data-id="set"]');
+  await T.tap('.sw');
+  eq((await T.doc()).set.cheer, 1, 'поздравления включены обратно');
+  // окно закрывается касанием фона и смахиванием вниз
+  await T.tap('[data-a="how"]'); await P.waitForTimeout(400);
+  await P.touchscreen.tap(214, 40); await P.waitForTimeout(450);
+  eq(await P.locator('.sheet-wrap').count(), 0, 'касание фона закрывает окно');
+  await T.tap('[data-a="how"]'); await P.waitForTimeout(400);
+  let hb = await T.box('.sheet-h h2');
+  await T.swipe(hb.x, hb.y, hb.x, hb.y + 320, 8); await P.waitForTimeout(500);
+  eq(await P.locator('.sheet-wrap').count(), 0, 'окно смахивается вниз');
+  // факторы
+  await T.tap('[data-a="fx-manage"]'); await P.waitForTimeout(400);
+  eq(await P.locator('.sheet [data-a="fx-edit"]').count(), 7, 'в списке — семь факторов');
+  await T.tap('.sheet [data-a="fx-edit"][data-id="fSick0001"]'); await P.waitForTimeout(400);
+  await P.fill('.sheet-wrap:last-of-type #fx-name', 'Простуда');
+  await T.tap('.sheet-wrap:last-of-type [data-a="fx-save"]'); await P.waitForTimeout(400);
+  eq((await T.doc()).factors.fSick0001.name, 'Простуда', 'фактор переименован');
+  ok((await P.textContent('.sheet .sheet-b')).includes('Простуда'), 'список в окне обновился');
+  await T.tap('.sheet [data-a="fx-edit"][data-id="fWork0001"]'); await P.waitForTimeout(400);
+  await T.tap('.sheet-wrap:last-of-type [data-a="fx-del"]'); await P.waitForTimeout(400);
+  ok((await T.doc()).factors.fWork0001.d === 1 && (await P.locator('.sheet [data-a="fx-edit"]').count()) === 6, 'фактор убран из списка');
+  ok((await P.textContent('#toast')).includes('Отменить'), 'есть «Отменить»');
+  await look(T, 'sc-factor-removed', { wait: 300 });
+  await T.tap('#toast [data-a="undo"]'); await P.waitForTimeout(400);
+  ok(!(await T.doc()).factors.fWork0001.d && (await P.locator('.sheet [data-a="fx-edit"]').count()) === 7, '«Отменить» возвращает фактор');
+  // группа: переименовать, убрать, вернуть
+  await T.tap('.sheet [data-a="group-edit"][data-id="gLife001"]'); await P.waitForTimeout(400);
+  await P.fill('.sheet-wrap:last-of-type #g-name', 'сон');
+  await T.tap('.sheet-wrap:last-of-type [data-a="group-save"]');
+  eq(await T.text('.sheet-wrap:last-of-type .err'), 'Такая группа уже есть', 'две группы с одним названием не бывает');
+  await P.fill('.sheet-wrap:last-of-type #g-name', 'Дела');
+  await T.tap('.sheet-wrap:last-of-type [data-a="group-save"]'); await P.waitForTimeout(400);
+  eq((await T.doc()).groups.gLife001.name, 'Дела', 'группа переименована');
+  await T.tap('.sheet [data-a="group-edit"][data-id="gLife001"]'); await P.waitForTimeout(400);
+  await T.tap('.sheet-wrap:last-of-type [data-a="group-del"]'); await P.waitForTimeout(400);
+  doc = await T.doc();
+  ok(doc.groups.gLife001.d === 1 && doc.factors.fStress01.g === '' && !doc.factors.fStress01.d, 'группа убрана, её факторы остались без группы');
+  await T.tap('#toast [data-a="undo"]'); await P.waitForTimeout(400);
+  doc = await T.doc();
+  ok(!doc.groups.gLife001.d && doc.factors.fStress01.g === 'gLife001', '«Отменить» возвращает группу и её факторы');
+  await P.evaluate(() => closeSheet()); await P.waitForTimeout(400);
+  // отметки убранного фактора в прошлых днях сохраняются
+  const hadStress = Object.keys(doc.days).filter((d) => doc.days[d].f.fStress01).length;
+  await P.evaluate(() => { removeFactor('fStress01'); refresh(); });
+  doc = await T.doc();
+  eq(Object.keys(doc.days).filter((d) => doc.days[d].f.fStress01).length, hadStress, 'отметки убранного фактора в днях сохраняются');
+  await T.tap('.tab[data-id="today"]');
+  eq(await P.locator('#tswipe .chip[data-id="fStress01"]').count(), 0, 'убранного фактора на «Сегодня» нет');
+  await T.close();
+
+  console.log('Копия в файл и обратно:');
+  T = await open([1470, 956], { doc: demo(30, NOW), mouse: true, tag: 'копия' }); P = T.page;
+  await T.tap('.tab[data-id="set"]');
+  const [dl] = await Promise.all([P.waitForEvent('download', { timeout: 5000 }), T.tap('[data-a="save"]')]);
+  eq(dl.suggestedFilename(), 'balance-2026-12-20.json', 'копия сохраняется файлом с датой в названии');
+  const file = path.join(WORK, 'copy.json');
+  await dl.saveAs(file);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  ok(saved.app === 'balance' && Object.keys(saved.doc.days).length === Object.keys((await T.doc()).days).length, 'в файле — все дни');
+  // правим записи и восстанавливаем из копии с изменениями
+  const copy = JSON.parse(JSON.stringify(saved));
+  copy.doc.days['2026-10-01'] = { food: 9, sport: 9, rest: 0, f: {}, note: 'из копии', u: 5 };
+  copy.doc.days[YDAY] = Object.assign({}, copy.doc.days[YDAY] || { rest: 0, f: {}, note: '' }, { food: 1, sport: 1, rest: 0, u: Date.now() + 1e7 });
+  copy.doc.factors.fExtra001 = { id: 'fExtra001', name: 'Отпуск', emo: '🏖', g: '', k: 'yn', o: 20, u: 3 };
+  fs.writeFileSync(file, JSON.stringify(copy));
+  await T.tap('.tab[data-id="today"]');
+  await T.rate('food', 6);
+  await T.tap('.tab[data-id="set"]');
+  await P.setInputFiles('#file', file); await P.waitForTimeout(450);
+  eq(await P.locator('.sheet .stat .val').allTextContents(), ['1', '1', '1'], 'перед восстановлением показано, что изменится');
+  await look(T, 'sc-import');
+  const beforeDoc = await T.doc();
+  await T.tap('.sheet [data-a="load-yes"]'); await P.waitForTimeout(450);
+  doc = await T.doc();
+  ok(doc.days['2026-10-01'] && doc.days['2026-10-01'].note === 'из копии' && doc.days[YDAY].food === 1 && doc.factors.fExtra001 && doc.days[TODAY].food === 6, 'копия объединена с записями: новое добавилось, сегодняшнее не пропало');
+  ok(await P.evaluate(() => !!localStorage.getItem('bal:before-import')), 'прежние записи отложены отдельной копией');
+  await T.tap('#toast [data-a="undo"]'); await P.waitForTimeout(400);
+  eq(await T.doc(), beforeDoc, '«Отменить» возвращает записи как были');
+  await P.setInputFiles('#file', file); await P.waitForTimeout(450);
+  await T.tap('.sheet [data-a="load-yes"]'); await P.waitForTimeout(450);
+  await P.setInputFiles('#file', file); await P.waitForTimeout(450);
+  ok((await P.textContent('.sheet .hint')).includes('менять нечего') && !(await P.locator('.sheet [data-a="load-yes"]').count()), 'та же копия второй раз — менять нечего');
+  await P.keyboard.press('Escape'); await P.waitForTimeout(400);
+  fs.writeFileSync(file, '{"что-то": "другое"}');
+  await P.setInputFiles('#file', file); await P.waitForTimeout(350);
+  ok((await P.textContent('#toast')).includes('не похож') && !(await P.locator('.sheet-wrap').count()), 'чужой файл не принимается');
+  fs.writeFileSync(file, 'совсем не json');
+  await P.setInputFiles('#file', file); await P.waitForTimeout(350);
+  ok((await P.textContent('#toast')).includes('не похож'), 'испорченный файл не принимается');
+  await T.close();
+  // запасные копии на устройстве
+  T = await open(PHONE, { doc: demo(10, NOW), tag: 'запасные копии' }); P = T.page;
+  await T.rate('food', 7);
+  ok(await P.evaluate(() => { const b = JSON.parse(localStorage.getItem('bal:baks') || '[]'); return b.length === 1 && !!localStorage.getItem('bal:bak:' + b[0]); }), 'перед первой правкой за день прежние записи откладываются на устройстве');
+  await T.close();
+
+  console.log('Круглые серии и тон:');
+  const six = demo(6, NOW, { solid: true, flat: 6 });
+  T = await open(PHONE, { doc: six, tag: 'серия' }); P = T.page;
+  await T.rate('food', 3); await P.waitForTimeout(1500);
+  ok(!(await P.locator('.mile').count()), 'после низкой оценки «Ура!» не выскакивает');
+  ok(inSet(await T.say(), 'foodLo'), 'после низкой оценки — поддержка', await T.say());
+  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .bunny').classList.contains('love')), 'зайчик сочувствует');
+  await look(T, 'sc-support', { wait: 100 });
+  const lo = await T.say();
+  await P.waitForTimeout(800);
+  await T.rate('food', 2); await P.waitForTimeout(300);
+  eq(await T.say(), lo, 'оценку поправили на соседнюю — фраза не меняется');
+  await T.rate('food', 8); await P.waitForTimeout(300);
+  ok(inSet(await T.say(), 'foodHi'), 'исправили на высокую — новая фраза в тон', await T.say());
+  await P.waitForSelector('.mile.on', { timeout: 2500 }).catch(() => {});
+  ok((await T.text('.mile h2').catch(() => '')).includes('7 дней подряд'), 'неделя отметок подряд — окно «7 дней подряд»', await P.textContent('.mile h2').catch(() => 'нет окна'));
+  ok(await P.evaluate(() => window.appBusy()), 'пока окно открыто, приложение «занято»');
+  await look(T, 'sc-mile-7', { wait: 500 });
+  await P.touchscreen.tap(30, 60); await P.waitForTimeout(450);
+  eq(await P.locator('.mile').count(), 0, 'окно закрывается касанием фона');
+  await P.waitForTimeout(700);
+  await T.rate('food', 9); await P.waitForTimeout(1500);
+  eq(await P.locator('.mile').count(), 0, 'за ту же серию второй раз не поздравляет');
+  // фразы не повторяются подряд
+  const seen = [];
+  for (let i = 0; i < 12; i++) { await T.tap('#tswipe .pet'); seen.push(await T.say()); await P.waitForTimeout(40); }
+  ok(seen.every((s, i) => i === 0 || s !== seen[i - 1]) && new Set(seen.slice(0, PH.PHRASES.tap.length)).size === Math.min(12, PH.PHRASES.tap.length), 'фразы не повторяются, пока не показаны все');
+  await T.close();
+  // серия тренировок: день отдыха её не рвёт
+  const tr = demo(0, NOW, { bare: true });
+  tr.days['2026-12-16'] = { food: 0, sport: 8, rest: 0, f: {}, note: '', u: 1 };
+  tr.days['2026-12-17'] = { food: 0, sport: 0, rest: 1, f: {}, note: '', u: 1 };
+  tr.days['2026-12-18'] = { food: 0, sport: 9, rest: 0, f: {}, note: '', u: 1 };
+  tr.days[YDAY] = { food: 0, sport: 0, rest: 1, f: {}, note: '', u: 1 };
+  T = await open(PHONE, { doc: tr, tag: 'серия-спорт' }); P = T.page;
+  await T.rate('sport', 8);
+  await P.waitForSelector('.mile.on', { timeout: 2500 }).catch(() => {});
+  ok((await T.text('.mile h2').catch(() => '')).includes('3 тренировки подряд'), 'три тренировки с днями отдыха между ними — серия', await P.textContent('.mile h2').catch(() => 'нет окна'));
+  await T.close();
+
+  console.log('«Уменьшение движения»:');
+  T = await open(PHONE, { doc: demo(20, NOW), reduced: true, tag: 'без движения' }); P = T.page;
+  await T.rate('food', 9); await P.waitForTimeout(300);
+  ok((await T.day(TODAY)).food === 9 && inSet(await T.say(), 'foodHi'), 'оценка и фраза работают');
+  eq(await P.locator('#sparks .pt').count(), 0, 'искр нет');
+  await P.waitForTimeout(500);
+  if (await P.locator('.mile').count()) { await T.tap('.mile .btn[data-a="mile-ok"]'); await P.waitForTimeout(100); }
+  eq(await P.locator('.mile').count(), 0, 'окно серии закрывается сразу, без анимации');
+  ok(await P.evaluate(() => getComputedStyle(document.querySelector('#tswipe .pet .bunny .b-body, #tswipe .pet .bunny g, #tswipe .pet .bunny')).animationName === 'none' || document.getAnimations().filter((a) => a.playState === 'running' && a.effect && a.effect.getTiming().iterations === Infinity).length === 0), 'бесконечных анимаций нет');
+  await T.flick(-1); await P.waitForTimeout(200);
+  ok((await T.shown()) === YDAY && (await P.locator('.pg-nb').count()) === 0, 'день листается сразу');
+  await P.waitForTimeout(400);
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(200);
+  ok(await P.locator('.cd.now').count() === 1, 'календарь открывается');
+  await T.close();
+
+  console.log('Компьютер: клавиатура и мышь:');
+  T = await open([1470, 956], { doc: demo(20, NOW), mouse: true, tag: 'компьютер' }); P = T.page;
+  ok(await P.isVisible('.arrows .top-btn'), 'на компьютере есть стрелки дней');
+  ok(await P.evaluate(() => { const a = document.querySelectorAll('#tswipe .t-col'); return a.length === 2 && a[1].getBoundingClientRect().left > a[0].getBoundingClientRect().right - 2 && Math.abs(a[0].getBoundingClientRect().top - a[1].getBoundingClientRect().top) < 4; }), '«Сегодня» — в две колонки');
+  ok(await P.evaluate(() => { const t = document.querySelector('#tabs').getBoundingClientRect(); return t.left < 4 && t.height > window.innerHeight * 0.9 && t.width < 220; }), 'меню — слева столбиком');
+  await T.tap('[data-a="t-prev"]'); await P.waitForTimeout(600);
+  eq(await T.shown(), YDAY, 'стрелка «назад» — вчера');
+  await P.keyboard.press('ArrowRight'); await P.waitForTimeout(600);
+  eq(await T.shown(), TODAY, 'клавиша → — следующий день');
+  await P.keyboard.press('ArrowLeft'); await P.waitForTimeout(600);
+  await P.keyboard.press('ArrowRight'); await P.waitForTimeout(600);
+  await P.focus('#rate-food .meter');
+  for (let i = 0; i < 3; i++) await P.keyboard.press('ArrowRight');
+  eq((await T.day(TODAY)).food, 3, 'стрелки на шкале ставят оценку');
+  eq(await T.shown(), TODAY, 'и день при этом не листается');
+  await P.keyboard.press('End');
+  eq((await T.day(TODAY)).food, 10, 'End — 10');
+  await P.keyboard.press('Backspace');
+  eq((await T.day(TODAY)).food, 0, 'Backspace снимает оценку');
+  // мышью: нажать и провести
+  a = await T.box('#rate-sport .pl', 1); b = await T.box('#rate-sport .pl', 7);
+  await P.mouse.move(a.x, a.y); await P.mouse.down(); await P.mouse.move((a.x + b.x) / 2, a.y, { steps: 4 }); await P.mouse.move(b.x, b.y, { steps: 4 }); await P.mouse.up();
+  eq((await T.day(TODAY)).sport, 8, 'мышью: нажали на 2, довели до 8');
+  await P.fill('#note', 'текст'); await P.keyboard.press('ArrowLeft'); await P.waitForTimeout(300);
+  eq(await T.shown(), TODAY, 'стрелки в заметке день не листают');
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  ok(await P.evaluate(() => { const m = [...document.querySelectorAll('.cal-m')].filter((s) => { const r = s.getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0; }); return m.length >= 2 && new Set(m.map((s) => Math.round(s.getBoundingClientRect().left))).size === 2; }), 'календарь на широком экране — месяцы в две колонки');
+  ok(await P.evaluate(() => { const c = document.querySelector('.cal-m[data-m="2026-12"]').getBoundingClientRect(), p = document.querySelector('.cal-m[data-m="2026-11"]').getBoundingClientRect(); return Math.abs(c.top - p.top) < 3 && p.left < c.left; }), 'ноябрь и декабрь стоят рядом');
+  await T.close();
+
+  console.log('Поворот экрана:');
+  T = await open([744, 1133], { doc: demo(60, NOW), tag: 'поворот' }); P = T.page;
+  await T.rate('food', 8); await P.waitForTimeout(200);
+  await P.setViewportSize({ width: 1133, height: 744 }); await P.waitForTimeout(350);
+  let bad = await P.evaluate(layoutProbe, {});
+  ok(!bad.length && (await T.day(TODAY)).food === 8, 'iPad повернули на «Сегодня» — экран перестроился', bad.join('; '));
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  await P.setViewportSize({ width: 744, height: 1133 }); await P.waitForTimeout(350);
+  bad = await P.evaluate(layoutProbe, {});
+  ok(!bad.length, 'iPad повернули в календаре — экран перестроился', bad.join('; '));
+  await T.shot('sc-rotate-cal');
+  await T.close();
+
+  console.log('Смена дня:');
+  T = await open(PHONE, { doc: demo(5, NOW), now: at('2026-12-20T23:59:30'), tag: 'полночь' }); P = T.page;
+  eq(await T.text('.eyebrow'), 'Воскресенье · 20 декабря', 'до полуночи — 20 декабря');
+  await P.evaluate((t) => { window.__now = t; document.dispatchEvent(new Event('visibilitychange')); }, at('2026-12-21T08:00:00'));
+  await P.waitForTimeout(300);
+  eq(await T.text('.eyebrow'), 'Понедельник · 21 декабря', 'вернулись в приложение на следующий день — экран уже про новый день');
+  eq(await T.shown(), '2026-12-21', 'и открыт новый день');
+  await T.close();
+
+  console.log('Много записей (4 года):');
+  T = await open(PHONE, { doc: demo(1500, NOW), tag: 'скорость' }); P = T.page;
+  const perf = await P.evaluate(async () => {
+    const t = (fn) => { const a = performance.now(); fn(); return Math.round(performance.now() - a); };
+    const r = {};
+    r.today = t(() => __app.render());
+    r.cal = t(() => go('cal'));
+    await new Promise((x) => setTimeout(x, 200));
+    r.calNodes = document.querySelectorAll('#cal *').length;
+    r.year = t(() => calSwitch('y'));
+    await new Promise((x) => setTimeout(x, 200));
+    r.yearNodes = document.querySelectorAll('#cal *').length;
+    r.fx = t(() => calSetFactor('fBadSleep'));
+    r.back = t(() => { calSetFactor(''); calSwitch('m'); go('today'); });
+    r.rate = t(() => { applyScore('food', todayStr(), 7, null); });
+    r.size = Math.round(localStorage.getItem('bal:doc').length / 1024);
+    return r;
+  });
+  console.log('    ' + JSON.stringify(perf));
+  ok(perf.today < 60 && perf.cal < 250 && perf.year < 400 && perf.fx < 400 && perf.rate < 40, 'экраны рисуются быстро и с записями за 4 года', JSON.stringify(perf));
+  ok(perf.size < 400, 'записи за 4 года занимают ' + perf.size + ' КБ из 5000');
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  eq(await P.evaluate(() => document.querySelector('.cal-m').dataset.m <= '2022-11'), true, 'календарь показывает все годы с записями');
+  await T.close();
+}
+
+// ======================================================================================================
+async function updates() {
+  console.log('Самообновление:');
+  put('2026-01-01·aaaaaaaa', 1);
+  let T = await open(PHONE, { doc: demo(10, NOW), tag: 'обновление' }), P = T.page;
+  await P.waitForTimeout(2200); // первая проверка через 1,5 с
+  const daysBefore = Object.keys((await T.doc()).days).length;
+  ok(await P.evaluate(() => window.__upd.on && window.__upd.found === null), 'та же сборка — ничего не происходит');
+  // касаний давно не было
+  await P.evaluate(() => { TOUCHED = 0; });
+  put('2026-01-02·bbbbbbbb', 2);
+  await P.evaluate(() => window.__upd.check());
+  await P.waitForFunction(() => window.__upd && window.__upd.build === '2026-01-02·bbbbbbbb', null, { timeout: 6000 }).catch(() => {});
+  eq(await P.evaluate(() => window.__upd.build), '2026-01-02·bbbbbbbb', 'новая сборка, человек свободен — обновилось само');
+  ok(!/[?&]v=/.test(P.url()), 'адрес после обновления чистый');
+  await P.waitForTimeout(700);
+  eq(await T.text('#toast'), 'Обновлено до версии 2', 'после обновления — «Обновлено до версии 2»');
+  await T.shot('sc-updated');
+  // человек занят: открыто окно
+  await T.tap('.tab[data-id="set"]');
+  await T.tap('[data-a="how"]'); await P.waitForTimeout(400);
+  put('2026-01-03·cccccccc', 3);
+  await P.evaluate(() => window.__upd.check());
+  await P.waitForTimeout(700);
+  eq(await P.evaluate(() => window.__upd.build), '2026-01-02·bbbbbbbb', 'открыто окно — не перезагрузилось');
+  ok(await P.isVisible('#updbar') && (await T.text('#updbar')).includes('Вышла версия 3'), 'показана плашка «Вышла версия 3»');
+  await P.evaluate(() => closeSheet()); await P.waitForTimeout(400);
+  const bad = await P.evaluate(layoutProbe, {});
+  ok(!bad.length, 'вид плашки обновления', bad.join('; '));
+  ok(await P.evaluate(() => { const u = document.querySelector('#updbar').getBoundingClientRect(), t = document.querySelector('#tabs').getBoundingClientRect(); return u.bottom <= t.top + 1 || u.top >= t.bottom - 1; }), 'плашка не закрывает меню');
+  await T.shot('sc-updbar');
+  // заметка в работе переживает обновление
+  await T.tap('.tab[data-id="today"]');
+  await P.fill('#note', 'пишу заметку');
+  await P.click('#updbar [data-upd="go"]');
+  await P.waitForFunction(() => window.__upd && window.__upd.build === '2026-01-03·cccccccc', null, { timeout: 6000 }).catch(() => {});
+  eq(await P.evaluate(() => window.__upd.build), '2026-01-03·cccccccc', 'кнопка «Обновить» — обновилось');
+  eq(await P.inputValue('#note'), 'пишу заметку', 'заметка, набранная перед обновлением, сохранилась');
+  ok(Object.keys((await T.doc()).days).length >= daysBefore, 'записи на месте');
+  // только что касались экрана — тоже «занята»
+  await T.tap('#tswipe .pet');
+  put('2026-01-04·dddddddd', 4);
+  await P.evaluate(() => window.__upd.check());
+  await P.waitForTimeout(700);
+  ok(await P.isVisible('#updbar'), 'только что касалась экрана — плашка, а не перезагрузка');
+  await P.click('#updbar [data-upd="x"]');
+  eq(await P.locator('#updbar').count(), 0, 'плашку можно закрыть');
+  await T.close();
+
+  console.log('Без интернета:');
+  put('2026-01-05·eeeeeeee', 5);
+  T = await open(PHONE, { doc: demo(10, NOW), sw: true, tag: 'офлайн' }); P = T.page;
+  await P.evaluate(() => navigator.serviceWorker.ready);
+  await P.waitForFunction(async () => { const c = await caches.open('bal-v1'); return (await c.keys()).length >= 6; }, null, { timeout: 8000 }).catch(() => {});
+  await P.reload(); await P.waitForTimeout(600);
+  await T.ctx.setOffline(true);
+  await P.reload().catch(() => {});
+  await P.waitForTimeout(800);
+  ok(await P.isVisible('#rate-food').catch(() => false), 'без интернета приложение открывается');
+  await T.rate('food', 8);
+  eq((await T.day(TODAY)).food, 8, 'и оценки сохраняются');
+  ok(await P.evaluate(async () => { const r = await fetch('icon-192.png'); return r.ok; }).catch(() => false), 'значки — из сохранённой копии');
+  await T.ctx.setOffline(false);
+  await T.close();
+  // хранилище недоступно (частный режим старых браузеров): приложение всё равно открывается
+  T = await open(PHONE, { tag: 'без хранилища' }); P = T.page;
+  await P.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('quota'); }; });
+  await P.reload(); await P.waitForTimeout(300);
+  ok(await P.isVisible('.intro'), 'если устройство не даёт сохранять, приложение не падает');
+  await T.close();
+}
 
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${server.address().port}/`;
-  const browser = await chromium.launch();
-
-  console.log('Вид:');
-  put('2026-01-01·aaaaaaaa');
-  for (const [name, w, h] of [['iphone15', 393, 852], ['ipadmini', 744, 1133], ['ipadmini-land', 1133, 744]]) {
-    for (const scheme of ['light', 'dark']) {
-      const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, deviceScaleFactor: 1, hasTouch: true });
-      const page = await ctx.newPage();
-      const errs = [];
-      page.on('pageerror', (e) => errs.push(String(e)));
-      await page.goto(url);
-      await page.waitForTimeout(300);
-      const sw = await page.evaluate(() => document.documentElement.scrollWidth);
-      const small = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((el) => el.offsetParent && el.childNodes.length && parseFloat(getComputedStyle(el).fontSize) < 15).length);
-      ok(sw <= w, `${name} ${scheme}: нет прокрутки вбок (${sw} ≤ ${w})`);
-      ok(small === 0, `${name} ${scheme}: нет текста мельче 15px`);
-      ok(errs.length === 0, `${name} ${scheme}: без ошибок JS ${errs.join('; ')}`);
-      await page.screenshot({ path: path.join(WORK, `${name}-${scheme}.png`), fullPage: true });
-      await ctx.close();
-    }
-  }
-
-  console.log('Самообновление:');
-  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 } });
-  const page = await ctx.newPage();
-  put('2026-01-01·aaaaaaaa');
-  await page.goto(url);
-  await page.waitForTimeout(2200); // первая проверка через 1,5 с
-  ok(await page.evaluate(() => window.__upd.on && window.__upd.found === null), 'та же сборка — ничего не происходит');
-
-  put('2026-01-02·bbbbbbbb');
-  await page.evaluate(() => window.__upd.check());
-  await page.waitForFunction(() => window.__upd && window.__upd.build === '2026-01-02·bbbbbbbb', null, { timeout: 5000 }).catch(() => {});
-  ok(await page.evaluate(() => window.__upd.build) === '2026-01-02·bbbbbbbb', 'новая сборка, человек свободен — обновилось само');
-  ok(!/[?&]v=/.test(page.url()), 'адрес после обновления чистый');
-
-  await page.fill('#note', 'пишу заметку');
-  await page.focus('#note');
-  put('2026-01-03·cccccccc');
-  await page.evaluate(() => window.__upd.check());
-  await page.waitForTimeout(500);
-  ok(await page.evaluate(() => window.__upd.build) === '2026-01-02·bbbbbbbb', 'человек печатает — не перезагрузилось');
-  ok(await page.isVisible('#updbar'), 'показана плашка «Обновить»');
-  await page.screenshot({ path: path.join(WORK, 'updbar.png') });
-  await page.click('#updbar [data-upd="go"]');
-  await page.waitForFunction(() => window.__upd && window.__upd.build === '2026-01-03·cccccccc', null, { timeout: 5000 }).catch(() => {});
-  ok(await page.evaluate(() => window.__upd.build) === '2026-01-03·cccccccc', 'кнопка «Обновить» — обновилось');
-  ok(await page.inputValue('#note') === 'пишу заметку', 'заметка сохранилась');
-
+  URL0 = 'http://127.0.0.1:' + server.address().port + '/';
+  put('dev', 1);
+  browser = await chromium.launch();
+  const t0 = Date.now();
+  const only = process.argv.slice(2).filter((a) => a !== 'quick');
+  const run = async (name, fn) => { if (only.length && !only.includes(name)) return; try { await fn(); } catch (e) { ok(false, 'проверка «' + name + '» оборвалась', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')); } };
+  await run('view', viewAll);
+  put('dev', 1);
+  await run('scenes', scenarios);
+  await run('upd', updates);
+  const uniq = [...new Set(allErrs)];
+  ok(uniq.length === 0, 'нет ошибок в консоли', uniq.slice(0, 6).join(' || '));
   await browser.close();
   server.close();
-  console.log(fails ? `\nНе прошло: ${fails}` : '\nВсё прошло. Скриншоты — в .work/');
+  console.log('\n' + (fails ? 'НЕ ПРОШЛО: ' + fails + ' из ' + (fails + passed) + '\n  — ' + failed.join('\n  — ') : 'Всё прошло: ' + passed + ' проверок') + ' (' + Math.round((Date.now() - t0) / 1000) + ' с). Скриншоты — в .work/check/');
   process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

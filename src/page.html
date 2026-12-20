@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="app-build" content="dev">
+<meta name="app-version" content="1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#15111F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Balance">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>Balance</title>
+<!--
+  Balance — календарь питания и спорта. Этот файл собирается из src/ (python3 tools/build.py), руками его не править.
+  Метка сборки (app-build) должна оставаться в самом начале файла: её ставит tools/stamp.py,
+  а приложение сравнивает её со свежим index.html на сайте и обновляется само.
+-->
+<style>
+/*@CSS@*/
+</style>
+</head>
+<body>
+<div id="app"></div>
+<nav id="tabs" hidden aria-label="Разделы"></nav>
+<div id="sheets"></div>
+<div id="island" data-a="island" role="status" aria-live="polite"></div>
+<div id="sparks" aria-hidden="true"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+/*@JS@*/
+</script>
+</body>
+</html>

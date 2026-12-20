@@ -1,0 +1,187 @@
+// Тесты ядра: даты, оценки и цвета, журнал (очистка, объединение копий), факторы, серии, ночь, фразы.
+// Запуск: node tests/core.js — в конце «Всё прошло» или список того, что не сошлось.
+const { Core, PHRASES, MILE_TEXT } = require('./load.js');
+let bad = 0, n = 0;
+const J = (x) => JSON.stringify(x);
+function eq(a, b, name) { n++; if (J(a) !== J(b)) { bad++; console.log('НЕ СОШЛОСЬ: ' + name + '\n   получили ' + J(a) + '\n   ждали    ' + J(b)); } }
+function ok(c, name) { eq(!!c, true, name); }
+
+// ---------- даты ----------
+eq(Core.addDays('2026-12-31', 1), '2027-01-01', 'следующий день через год');
+eq(Core.addDays('2024-03-01', -1), '2024-02-29', 'високосный февраль');
+eq(Core.diff('2026-12-20', '2026-12-13'), 7, 'разница дней');
+eq(Core.weekday('2026-12-20'), 6, '20.12.2026 — воскресенье');
+eq(Core.weekday('2026-12-19'), 5, '19.12.2026 — суббота');
+eq(Core.weekStart('2026-12-20'), '2026-12-14', 'неделя с понедельника');
+eq(Core.addMonths('2026-01-31', 1), '2026-02-28', 'месяц вперёд с 31-го');
+eq(Core.addMonths('2026-01-15', -2), '2025-11-15', 'месяцы назад через год');
+eq(Core.monthLen('2024-02'), 29, 'дней в феврале 2024');
+eq(Core.monthLen('2026-12'), 31, 'дней в декабре');
+ok(Core.isDate('2026-12-20') && !Core.isDate('2026-02-30') && !Core.isDate('20.12.2026') && !Core.isDate(5), 'проверка даты');
+eq(Core.localDate(new Date(2026, 11, 5, 23, 59)), '2026-12-05', 'дата по времени устройства');
+eq(Core.dayWd('2026-12-19'), '19 декабря (сб)', 'дата с днём недели');
+eq(Core.dateText('2025-03-01', '2026-12-20'), '1 марта 2025', 'год показывается, если он другой');
+eq(Core.dateText('2026-03-01', '2026-12-20'), '1 марта', 'этот год не показывается');
+eq([1, 2, 5, 11, 21, 22, 25, 111].map((x) => Core.plural(x, ['день', 'дня', 'дней'])), ['день', 'дня', 'дней', 'дней', 'день', 'дня', 'дней', 'дней'], 'число и слово');
+// каждый день десяти лет: вперёд-назад и дни недели по порядку
+{
+  let d = '2020-01-01', wd = Core.weekday(d), fine = true;
+  for (let i = 0; i < 3660; i++) {
+    const nx = Core.addDays(d, 1);
+    if (Core.addDays(nx, -1) !== d || Core.diff(nx, d) !== 1 || Core.weekday(nx) !== (wd + 1) % 7 || !Core.isDate(nx)) { fine = false; break; }
+    d = nx; wd = (wd + 1) % 7;
+  }
+  ok(fine, 'десять лет дней подряд');
+}
+
+// ---------- оценки ----------
+eq([0, 1, 10, 11, -1, 5.5, '7', null].map(Core.score), [0, 1, 10, 0, 0, 0, 0, 0], 'оценка — целое от 1 до 10');
+eq(Core.SCALE.length, 11, 'десять цветов шкалы');
+ok(new Set(Core.SCALE.slice(1)).size === 10 && Core.SCALE.slice(1).every((c) => /^#[0-9A-F]{6}$/.test(c)), 'цвета шкалы разные');
+ok(!Core.SCALE.includes(Core.REST), 'цвет отдыха не совпадает со шкалой');
+eq(Core.halves({ food: 8, sport: 0, rest: 1 }), { l: Core.SCALE[8], r: Core.REST }, 'половинки: питание и отдых');
+eq(Core.halves({ food: 0, sport: 3, rest: 0 }), { l: '', r: Core.SCALE[3] }, 'половинки: только спорт');
+eq(Core.halves(undefined), { l: '', r: '' }, 'половинки пустого дня');
+ok(Core.rated({ food: 0, sport: 0, rest: 1 }) && !Core.rated({ food: 0, sport: 0, rest: 0 }) && !Core.rated(undefined), 'есть ли оценка');
+ok(Core.hasData({ food: 0, sport: 0, rest: 0, f: { a: 1 }, note: '' }) && Core.hasData({ food: 0, sport: 0, rest: 0, f: {}, note: 'x' }) && !Core.hasData(Core.emptyDay()), 'есть ли записи');
+eq([['food', 9, 0], ['food', 8, 0], ['food', 7, 0], ['food', 5, 0], ['food', 4, 0], ['sport', 1, 0], ['sport', 0, 1], ['sport', 10, 0]].map((a) => Core.cheerKind(...a)), ['foodHi', 'foodHi', 'foodMid', 'foodMid', 'foodLo', 'sportLo', 'rest', 'sportHi'], 'какие фразы подходят оценке');
+
+// ---------- журнал: очистка ----------
+{
+  const c = Core.clean(null);
+  eq(c, Core.blank(), 'пустой журнал из ничего');
+  eq(Core.clean('мусор'), Core.blank(), 'пустой журнал из мусора');
+  const dirty = {
+    v: 1, pet: { name: '  Пушинка  ', u: 5 }, set: { cheer: 0, u: 2 }, extra: 1,
+    groups: { g001: { id: 'g001', name: 'Сон', o: 1, u: 1 }, 'bad id': { name: 'x' }, g002: { name: '   ', o: 2 } },
+    factors: {
+      f001: { name: 'Плохо спала', emo: '🥱😴', g: 'g001', k: 'yn', o: 1, u: 1 },
+      f002: { name: 'Стресс', emo: '', g: 'нет такой', k: 'lv', o: 2, u: 1 },
+      f003: { name: '', k: 'yn' },
+      f004: { name: 'Убранный', k: 'lv', d: 1, o: 3, u: 1 },
+    },
+    days: {
+      '2026-12-01': { food: 8, sport: 6, rest: 1, f: { f001: 3, f002: 7, f004: 2, nope: 1, f003: 1 }, note: 'привет', u: 9 },
+      '2026-12-02': { food: 11, sport: '5', f: { f002: 2 }, note: 5 },
+      '2026-13-01': { food: 5 }, 'не дата': { food: 5 }, '2026-12-03': null,
+    },
+  };
+  const x = Core.clean(dirty);
+  eq(x.pet, { name: 'Пушинка', u: 5 }, 'имя персонажа без пробелов');
+  eq(x.set, { cheer: 0, u: 2 }, 'настройка поздравлений');
+  eq(Object.keys(x.groups), ['g001'], 'остались только правильные группы');
+  eq(Object.keys(x.factors), ['f001', 'f002', 'f004'], 'остались только факторы с названием');
+  eq(x.factors.f001.emo, '🥱', 'значок — один знак');
+  eq(x.factors.f002.g, '', 'несуществующая группа сброшена');
+  eq(x.factors.f004.d, 1, 'убранный фактор помнится');
+  eq(x.days['2026-12-01'], { food: 8, sport: 0, rest: 1, f: { f001: 1, f002: 1, f004: 2 }, note: 'привет', u: 9 }, 'день: отдых без оценки спорта, сила факторов в пределах');
+  eq(x.days['2026-12-02'], { food: 0, sport: 0, rest: 0, f: { f002: 2 }, note: '', u: 0 }, 'день: плохие оценки сброшены');
+  eq(Object.keys(x.days), ['2026-12-01', '2026-12-02'], 'плохие даты отброшены');
+  eq(Core.clean(x), x, 'повторная очистка ничего не меняет');
+  eq(Core.clean({ pet: { name: '' } }).pet.name, Core.PET, 'пустое имя — имя по умолчанию');
+  eq(Core.firstGlyph('👨‍👩‍👧 семья'), '👨‍👩‍👧', 'составной значок целиком');
+}
+
+// ---------- объединение копий ----------
+{
+  const a = Core.blank(), b = Core.blank();
+  a.factors.f001 = { id: 'f001', name: 'Сон', emo: '', g: '', k: 'yn', o: 1, u: 10 };
+  b.factors.f001 = { id: 'f001', name: 'Плохой сон', emo: '', g: '', k: 'yn', o: 1, u: 20 };
+  b.factors.f002 = { id: 'f002', name: 'Стресс', emo: '', g: '', k: 'lv', o: 2, u: 5 };
+  a.days['2026-12-01'] = { food: 5, sport: 5, rest: 0, f: { f001: 1 }, note: 'a', u: 100 };
+  b.days['2026-12-01'] = { food: 9, sport: 0, rest: 1, f: {}, note: 'b', u: 50 };
+  a.days['2026-12-02'] = { food: 3, sport: 0, rest: 0, f: {}, note: '', u: 10 };
+  b.days['2026-12-02'] = { food: 0, sport: 0, rest: 0, f: { f002: 3 }, note: '', u: 30 };
+  b.days['2026-12-03'] = { food: 7, sport: 7, rest: 0, f: {}, note: '', u: 1 };
+  a.pet = { name: 'А', u: 1 }; b.pet = { name: 'Б', u: 2 };
+  const m = Core.merge(a, b), m2 = Core.merge(b, a);
+  eq(m, m2, 'объединение не зависит от порядка');
+  eq(m.factors.f001.name, 'Плохой сон', 'фактор: побеждает более поздняя правка');
+  ok(m.factors.f002, 'новый фактор добавился');
+  eq(m.days['2026-12-01'].food, 5, 'день: побеждает более поздняя правка (a)');
+  eq(m.days['2026-12-02'], b.days['2026-12-02'], 'день: побеждает более поздняя правка (b), даже если оценку сняли');
+  ok(m.days['2026-12-03'], 'новый день добавился');
+  eq(m.pet.name, 'Б', 'имя: более позднее');
+  eq(Core.merge(m, a), m, 'повторное вливание ничего не меняет');
+  eq(Core.merge(a, Core.blank()), Core.clean(a), 'вливание пустой копии ничего не меняет');
+  const st = Core.mergeStats(a, b);
+  eq(st, { days: 3, newDays: 1, changed: 1, factors: 2, newFactors: 1, from: '2026-12-01', to: '2026-12-03' }, 'что изменится при восстановлении');
+  eq(Core.mergeStats(m, a).newDays + Core.mergeStats(m, a).changed + Core.mergeStats(m, a).newFactors, 0, 'после объединения менять нечего');
+  eq(J(a.days['2026-12-01']), J({ food: 5, sport: 5, rest: 0, f: { f001: 1 }, note: 'a', u: 100 }), 'объединение не портит исходник');
+}
+
+// ---------- факторы ----------
+{
+  const d = Core.blank();
+  d.groups = { g2: { id: 'g2', name: 'Жизнь', o: 2, u: 1 }, g1: { id: 'g1', name: 'Сон', o: 1, u: 1 }, g3: { id: 'g3', name: 'Пустая', o: 3, u: 1 }, g4: { id: 'g4', name: 'Убрана', o: 4, u: 1, d: 1 } };
+  d.factors = {
+    a: { id: 'a', name: 'Стресс', emo: '', g: 'g2', k: 'lv', o: 3, u: 1 }, b: { id: 'b', name: 'Плохо спала', emo: '', g: 'g1', k: 'yn', o: 1, u: 1 },
+    c: { id: 'c', name: 'Без группы', emo: '', g: '', k: 'yn', o: 2, u: 1 }, e: { id: 'e', name: 'Из убранной', emo: '', g: 'g4', k: 'yn', o: 5, u: 1 }, x: { id: 'x', name: 'Убран', emo: '', g: 'g1', k: 'yn', o: 0, u: 1, d: 1 },
+  };
+  eq(Core.layout(d).map((p) => [p.group ? p.group.name : null, p.items.map((f) => f.id)]), [['Сон', ['b']], ['Жизнь', ['a']], [null, ['c', 'e']]], 'факторы по группам, пустые группы скрыты');
+  eq(Core.layout(d, true).map((p) => (p.group ? p.group.name : null)), ['Сон', 'Жизнь', 'Пустая', null], 'все группы, вместе с пустыми');
+  eq(Core.nextOrder(d.factors), 6, 'номер по порядку для нового');
+  d.days = { '2026-12-01': { food: 1, sport: 1, rest: 0, f: { a: 2 }, note: '', u: 1 }, '2026-12-02': { food: 1, sport: 1, rest: 0, f: { b: 1 }, note: '', u: 1 }, '2026-12-05': { food: 0, sport: 0, rest: 0, f: { a: 3, b: 1 }, note: '', u: 1 } };
+  eq(Core.factorDays(d, 'a'), { '2026-12-01': 2, '2026-12-05': 3 }, 'дни с фактором');
+  eq(Core.factorDays(d, 'нет'), {}, 'дни с несуществующим фактором');
+}
+
+// ---------- серии ----------
+{
+  const d = Core.blank();
+  const day = (date, food, sport, rest) => { d.days[date] = { food, sport, rest: rest ? 1 : 0, f: {}, note: '', u: 1 }; };
+  day('2026-12-10', 8, 8); day('2026-12-11', 7, 0, 1); day('2026-12-12', 9, 7); day('2026-12-13', 6, 0, 1); day('2026-12-14', 7, 9); day('2026-12-15', 0, 0, 1);
+  eq(Core.streakLog(d, '2026-12-15'), 6, 'дней подряд с оценкой');
+  eq(Core.streakLog(d, '2026-12-16'), 0, 'нет оценки — серии нет');
+  eq(Core.streakFood(d, '2026-12-12'), 3, 'питание 7+ подряд');
+  eq(Core.streakFood(d, '2026-12-14'), 1, 'питание: шестёрка рвёт серию');
+  eq(Core.streakFood(d, '2026-12-15'), 0, 'питание: день без оценки');
+  eq(Core.streakSport(d, '2026-12-14'), 3, 'тренировки 7+ подряд, отдых не рвёт и не считается');
+  eq(Core.streakSport(d, '2026-12-15'), 0, 'серия тренировок не заканчивается днём отдыха');
+  eq(Core.milestone(d, '2026-12-12', ['food', 'log']), { kind: 'food', n: 3 }, 'круглая серия: питание');
+  day('2026-12-09', 8, 4);
+  eq(Core.streakSport(d, '2026-12-14'), 3, 'слабая тренировка рвёт серию');
+  eq(Core.milestone(d, '2026-12-14', ['sport', 'log']), { kind: 'sport', n: 3 }, 'круглая серия: спорт');
+  eq(Core.milestone(d, '2026-12-15', ['log']), { kind: 'log', n: 7 }, 'круглая серия: неделя отметок');
+  eq(Core.milestone(d, '2026-12-13', ['food', 'sport']), null, 'некруглая серия — ничего');
+  eq(Core.ratedCount(d), 7, 'всего дней с оценкой');
+  ok(Object.values(Core.MILESTONES).every((a) => a.every((x, i) => i === 0 || x > a[i - 1])), 'пороги серий идут по возрастанию');
+}
+
+// ---------- после полуночи ----------
+eq(Core.nightDate(new Date(2026, 11, 20, 0, 5)), '2026-12-19', 'в 0:05 — вчерашний день');
+eq(Core.nightDate(new Date(2026, 11, 20, 3, 59)), '2026-12-19', 'в 3:59 — вчерашний день');
+eq(Core.nightDate(new Date(2026, 11, 20, 4, 0)), '', 'в 4:00 — уже сегодня');
+eq(Core.nightDate(new Date(2026, 11, 20, 23, 59)), '', 'вечером — сегодня');
+eq(Core.nightDate(new Date(2027, 0, 1, 1, 0)), '2026-12-31', 'в новогоднюю ночь — 31 декабря');
+
+// ---------- фразы без повторов ----------
+{
+  let s = 1;
+  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  for (const size of [1, 2, 3, 7, 10]) {
+    const bag = {}, seq = [];
+    for (let i = 0; i < size * 40; i++) seq.push(Core.draw(bag, size, rnd));
+    let fine = seq.every((x) => Number.isInteger(x) && x >= 0 && x < size);
+    for (let i = 1; i < seq.length && size > 1; i++) if (seq[i] === seq[i - 1]) fine = false;
+    for (let i = 0; i + size <= seq.length; i += size) if (new Set(seq.slice(i, i + size)).size !== size) fine = false;
+    ok(fine, 'мешок из ' + size + ': без повторов подряд, каждая фраза по разу за круг');
+  }
+  const bag = { left: [99, -1, 'x', 2], last: 0 };
+  ok([0, 1, 2].includes(Core.draw(bag, 3, rnd)), 'испорченный мешок не ломает выбор');
+  const b2 = { left: [5, 6] };
+  ok(Core.draw(b2, 3, rnd) < 3, 'мешок от длинного списка подходит короткому');
+}
+for (const [k, list] of Object.entries(PHRASES)) {
+  ok(Array.isArray(list) && list.length >= 4, 'фраз «' + k + '» не меньше четырёх');
+  ok(list.every((t) => typeof t === 'string' && t.trim() === t && t.length >= 8 && t.length < 150), 'фразы «' + k + '» не пустые и короче 150 знаков');
+  ok(new Set(list).size === list.length, 'фразы «' + k + '» не повторяются');
+  ok(list.every((t) => !/\s{2}|\s[.,!?]/.test(t)), 'фразы «' + k + '» без лишних пробелов');
+}
+for (const k of ['foodHi', 'foodMid', 'foodLo', 'sportHi', 'sportMid', 'sportLo', 'rest', 'tap']) ok(PHRASES[k], 'есть набор фраз «' + k + '»');
+for (const k of ['first', 'log', 'food', 'sport']) ok(MILE_TEXT[k] && MILE_TEXT[k][0] && MILE_TEXT[k][1] && (k === 'first' || MILE_TEXT[k][2].length === 3), 'есть текст серии «' + k + '»');
+// в женском роде и на «ты»: без «молодец был», «сделал» и обращения на «вы»
+ok(Object.values(PHRASES).flat().every((t) => !/\b(Вы|вы|вам|вас|ваш\S*)\b/.test(t) && !/(сделал|пришёл|устал|справился|отметил)([ .,!—]|$)/.test(t)), 'фразы на «ты» и в женском роде');
+
+console.log(bad ? '\nНе сошлось: ' + bad + ' из ' + n : 'Всё прошло (' + n + ' проверок)');
+process.exit(bad ? 1 : 0);
