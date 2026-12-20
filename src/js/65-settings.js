@@ -26,8 +26,10 @@ SCREENS.set = () => {
     + '<div class="card list">' + row('fx-manage', 'tag', 'Факторы', n ? String(n) : 'нет')
     + '<label class="frow">' + icon('heart', 'fi') + '<span class="lab">Поздравления и поддержка</span>' + fSwitch(!!DOC.set.cheer, 'data-set="cheer" aria-label="Поздравления и поддержка"') + '</label>'
     + row('how', 'info', 'Как это устроено') + '</div>'
-    + '<div class="card list">' + row('save', 'save', 'Сохранить копию записей') + row('load', 'open', 'Восстановить из копии') + '</div>'
-    + '<p class="hint">Записи хранятся только на этом устройстве. Изредка сохраняй копию — на случай, если телефон потеряется или сломается.</p>'
+    + '<div class="card list">' + row('save', 'save', 'Сохранить копию записей') + row('load', 'open', 'Восстановить из копии')
+    + row('cloud', 'cloud', 'Копия в облаке', cloudVal()) + '</div>'
+    + '<p class="hint">' + (Cloud.on && !Cloud.err ? 'Записи хранятся на этом устройстве, а раз в неделю копия сама сохраняется в облако.'
+      : 'Записи хранятся только на этом устройстве. Изредка сохраняй копию — на случай, если телефон потеряется или сломается.') + '</p>'
     + '<p class="ver">Balance · версия ' + esc(VERSION) + '</p></div>'
     + '<input type="file" id="file" accept=".json,application/json" hidden>';
 };
@@ -38,19 +40,21 @@ document.addEventListener('change', (e) => {
     const file = t.files[0];
     t.value = '';
     if (file.size > 8e6) { toast('Этот файл не похож на копию записей'); return; }
-    file.text().then(importPreview).catch(() => toast('Не получилось прочитать файл'));
+    file.text().then((text) => {
+      const doc = parseBackup(text);
+      if (doc) importPreview(doc); else toast('Этот файл не похож на копию записей Balance', { ms: 4200 });
+    }).catch(() => toast('Не получилось прочитать файл'));
   }
 });
 ACT.save = () => exportFile();
 ACT.load = () => { const f = $('#file'); if (f) f.click(); };
-function importPreview(text) {
-  const doc = parseBackup(text);
-  if (!doc) { toast('Этот файл не похож на копию записей Balance', { ms: 4200 }); return; }
+// doc — журнал из копии (из файла или из облака); сначала показываем, что изменится
+function importPreview(doc, title) {
   const st = Core.mergeStats(DOC, doc), today = todayStr();
   const dn = (n) => n + ' ' + Core.plural(n, ['день', 'дня', 'дней']);
-  ACT['load-yes'] = () => { importDoc(doc); closeSheet(); refresh(); toast('Записи из копии добавлены', { undo: true }); };
+  ACT['load-yes'] = () => { importDoc(doc); closeSheet(); refresh(); toast('Записи из копии добавлены', { undo: true }); Cloud.tick(); };
   openSheet({
-    title: 'Восстановить из копии',
+    title: title || 'Восстановить из копии',
     body: () => {
       if (!st.days && !st.factors) return '<p class="lead">В этой копии нет записей.</p>';
       const nothing = !st.newDays && !st.changed && !st.newFactors;
@@ -86,7 +90,7 @@ ACT.how = () => {
       + '<div class="how-r"><span class="how-scale">' + Core.SCALE.slice(1).map((c) => '<i style="background:' + c + '"></i>').join('') + '</span><p><b>От 1 до 10</b>Чем зеленее, тем выше оценка. Оценку ставишь ты сама — как чувствуешь.</p></div>'
       + '<div class="how-r">' + demo(7, 0, 1) + '<p><b>День отдыха</b>Сиреневая половинка. Это не плохая оценка: серию тренировок отдых не рвёт.</p></div>'
       + '<div class="how-r"><span class="how-ic">' + icon('tag') + '</span><p><b>Факторы</b>Сон, самочувствие, стресс — всё, что считаешь важным. В календаре нажми «Выбрать фактор», и дни с ним подсветятся.</p></div>'
-      + '<div class="how-r"><span class="how-ic">' + icon('save') + '</span><p><b>Твои записи</b>Хранятся только на этом устройстве. Копию можно сохранить в файл в настройках.</p></div></div>',
+      + '<div class="how-r"><span class="how-ic">' + icon('save') + '</span><p><b>Твои записи</b>' + (Cloud.on ? 'Хранятся на этом устройстве. Раз в неделю копия сама сохраняется в облако; ещё её можно сохранить в файл в настройках.' : 'Хранятся только на этом устройстве. Копию можно сохранить в файл в настройках.') + '</p></div></div>',
   });
 };
 

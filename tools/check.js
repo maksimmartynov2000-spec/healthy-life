@@ -1,5 +1,5 @@
 // Проверка приложения в настоящем браузере (Chromium, Playwright).
-//   node tools/check.js          — всё (около 9 минут); node tools/check.js splash — только заставка
+//   node tools/check.js          — всё (около 9 минут); node tools/check.js splash — только заставка (ещё view, scenes, cloud, upd)
 //   node tools/check.js quick    — только iPhone 12 Pro Max и iPad mini лёжа, сценарии те же
 // Вид: все экраны и окна на 11 размерах экрана — нет прокрутки вбок, ничего за краем, кнопки не меньше 44 px,
 //   поля не мельче 16 px, текст не мельче 12 px, текст не обрезан, окно целиком на экране.
@@ -9,6 +9,8 @@
 //   «уменьшение движения», клавиатура и мышь, самообновление, работа без интернета, скорость на 1500 днях.
 // Заставка: шесть сцен на всех экранах (последний кадр), ход по шагам, касание с 5-й секунды, сама через 10 с,
 //   не та же сцена подряд, «уменьшение движения», нет после самообновления.
+// Копия в облаке (cloud): GitHub подменён хранилищем в памяти — ключ, первая копия, раз в неделю, сбои, восстановление.
+//   Без подмены любой запрос к GitHub — ошибка проверки: без ключа приложение в сеть не ходит.
 // Скриншоты — в .work/check/ (в git не попадают): посмотреть их глазами.
 const { chromium } = require('playwright');
 const http = require('http');
@@ -69,8 +71,10 @@ async function open(size, o) {
   const [w, h] = size;
   const ctx = await browser.newContext({
     viewport: { width: w, height: h }, deviceScaleFactor: o.dpr || 1, hasTouch: !o.mouse, isMobile: !o.mouse && w < 1200,
-    colorScheme: o.scheme || 'dark', reducedMotion: o.reduced ? 'reduce' : 'no-preference', timezoneId: TZ, locale: 'ru-RU', acceptDownloads: true,
+    userAgent: o.ua || undefined, colorScheme: o.scheme || 'dark', reducedMotion: o.reduced ? 'reduce' : 'no-preference', timezoneId: TZ, locale: 'ru-RU', acceptDownloads: true,
   });
+  // GitHub в проверках подменён (o.gh — ghMock()); без подмены любой запрос туда — ошибка: приложение без ключа в сеть не ходит
+  await ctx.route('https://api.github.com/**', (route) => (o.gh ? o.gh.handle(route) : (allErrs.push((o.tag || '') + ' лишний запрос к GitHub: ' + route.request().url()), route.abort())));
   const page = await ctx.newPage();
   page.on('pageerror', (e) => allErrs.push((o.tag || '') + ' ' + String(e)));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(m.text())) allErrs.push((o.tag || '') + ' ' + m.text()); });
@@ -133,6 +137,61 @@ async function open(size, o) {
     close: () => ctx.close(),
   };
   return T;
+}
+
+// ---------- подмена GitHub: закрытое хранилище копий в памяти ----------
+const GH_REPO = '/repos/maksimmartynov2000-spec/balance-data';
+const KEY = (ch) => 'github_pat_' + String(ch).repeat(22) + '_' + String(ch).repeat(40); // вымышленные ключи
+const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+const IPAD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15';
+function ghMock() {
+  const M = {
+    files: {}, n: 0, log: [], auths: new Set(), stray: [], messages: [],
+    good: new Set([KEY('A')]), norepo: new Set([KEY('N')]), net: true, conflict: 0, down: false,
+    puts: () => M.log.filter((l) => l.startsWith('PUT')).length,
+    put: (name, obj) => { M.files[name] = { text: JSON.stringify(obj), sha: 'sha' + (++M.n) }; },
+    json: (name) => JSON.parse(M.files[name].text),
+    names: () => Object.keys(M.files).sort(),
+    handle: async (route) => {
+      const req = route.request(), u = new URL(req.url()), m = req.method();
+      const H = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS' };
+      if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: H });
+      M.log.push(m + ' ' + u.pathname);
+      if (!M.net) return route.abort('internetdisconnected');
+      const send = (status, body, type) => route.fulfill({ status, headers: Object.assign({ 'Content-Type': type || 'application/json' }, H), body: typeof body === 'string' ? body : JSON.stringify(body || {}) });
+      const auth = (req.headers().authorization || '').replace(/^Bearer /, '');
+      M.auths.add(auth);
+      if (!u.pathname.startsWith(GH_REPO)) { M.stray.push(m + ' ' + u.pathname); return send(404, { message: 'Not Found' }); }
+      if (M.down) return send(500, { message: 'Server Error' });
+      if (!M.good.has(auth) && !M.norepo.has(auth)) return send(401, { message: 'Bad credentials' });
+      if (M.norepo.has(auth)) return send(404, { message: 'Not Found' });
+      const rest = u.pathname.slice(GH_REPO.length);
+      if (rest === '' && m === 'GET') return send(200, { full_name: 'x/balance-data', private: true });
+      if (rest === '/contents/copies' && m === 'GET') {
+        const names = M.names();
+        return names.length ? send(200, names.map((name) => ({ type: 'file', name, sha: M.files[name].sha }))) : send(404, { message: 'Not Found' });
+      }
+      const f = rest.match(/^\/contents\/copies\/([^/]+)$/);
+      if (f && m === 'GET') {
+        const x = M.files[decodeURIComponent(f[1])];
+        if (!x) return send(404, { message: 'Not Found' });
+        return /raw/.test(req.headers().accept || '') ? send(200, x.text, 'application/vnd.github.raw+json') : send(200, { sha: x.sha, content: Buffer.from(x.text).toString('base64') });
+      }
+      if (f && m === 'PUT') {
+        const name = decodeURIComponent(f[1]), b = JSON.parse(req.postData() || '{}'), cur = M.files[name];
+        if (M.conflict > 0) { M.conflict--; if (cur) cur.sha = 'sha' + (++M.n); return send(409, { message: 'is at … but expected …' }); }
+        if (cur && !b.sha) return send(422, { message: 'sha wasn\'t supplied' });
+        if (cur && b.sha !== cur.sha) return send(409, { message: 'does not match' });
+        if (!cur && b.sha) return send(422, { message: 'no such file' });
+        M.files[name] = { text: Buffer.from(b.content, 'base64').toString('utf8'), sha: 'sha' + (++M.n) };
+        M.messages.push(b.message);
+        return send(cur ? 200 : 201, { content: { name, sha: M.files[name].sha } });
+      }
+      M.stray.push(m + ' ' + u.pathname);
+      return send(404, { message: 'Not Found' });
+    },
+  };
+  return M;
 }
 
 // ---------- вид: что не так на экране (пустой список — всё хорошо) ----------
@@ -237,7 +296,8 @@ async function viewAll() {
     await L(T, '03-cal-empty');
     await T.close();
 
-    T = await open(sz, { mouse, doc: seeded, tag: nm });
+    const GH = ghMock();
+    T = await open(sz, { mouse, doc: seeded, tag: nm, gh: GH });
     const P = T.page;
     await L(T, '10-today');
     await bottomFree(T, nm + '-today');
@@ -326,10 +386,28 @@ async function viewAll() {
     await L(T, '42-how');
     await P.evaluate(() => closeSheet());
     await P.waitForTimeout(380);
+    // копия в облаке: не подключена, ошибка ключа, подключена, ключ перестал работать
+    await T.tap('[data-a="cloud"]');
+    await L(T, '45-cloud-off');
+    await P.fill('.sheet .inp.key', 'ключ от копии');
+    await T.tap('.sheet [data-a="cloud-connect"]');
+    await L(T, '46-cloud-error');
+    await P.fill('.sheet .inp.key', KEY('A'));
+    await T.tap('.sheet [data-a="cloud-connect"]');
+    await P.waitForFunction(() => window.__cloud.on && window.__cloud.at && !window.__cloud.busy);
+    await L(T, '47-cloud-on', { wait: 700 });
+    GH.good.clear();
+    await P.evaluate(() => Cloud.save().catch(() => {}).then(() => sheetRender()));
+    await L(T, '48-cloud-key', { wait: 3600 });
+    await P.evaluate(() => closeSheet());
+    await P.waitForTimeout(380);
+    await P.evaluate(() => window.scrollTo(0, 0));
+    await L(T, '49-settings-cloud');
+    await bottomFree(T, nm + '-settings-cloud');
     const copy = demo(430, NOW);
     copy.days['2026-12-18'] = { food: 2, sport: 2, rest: 0, f: {}, note: '', u: Date.now() + 1e6 };
     copy.factors.fNew00001 = { id: 'fNew00001', name: 'Мало воды', emo: '💧', g: '', k: 'yn', o: 9, u: 1 };
-    await P.evaluate((t) => importPreview(t), JSON.stringify({ app: 'balance', v: 1, doc: copy }));
+    await P.evaluate((t) => importPreview(parseBackup(t)), JSON.stringify({ app: 'balance', v: 1, doc: copy }));
     await L(T, '43-import');
     await T.tap('.sheet [data-a="load-yes"]');
     await L(T, '44-toast-undo', { wait: 500 });
@@ -1209,6 +1287,243 @@ async function splash() {
   await T.close();
 }
 
+// ======================================================================================================
+// Копия в облаке: GitHub подменён (ghMock), ключи вымышленные.
+async function cloud() {
+  console.log('Копия в облаке:');
+  const DAY = 86400000, A = KEY('A'), C = KEY('C');
+  const GH = ghMock();
+  let T = await open(PHONE, { doc: demo(30, NOW), gh: GH, ua: IPHONE_UA, tag: 'облако' }), P = T.page;
+  const idle = (p) => (p || P).waitForFunction(() => !window.__cloud.busy);
+  const top = '.sheet-wrap.on:last-of-type ';
+  const wakeAt = async (t, p) => {
+    p = p || P;
+    await p.evaluate((x) => { window.__now = x; document.dispatchEvent(new Event('visibilitychange')); }, t);
+    await p.waitForTimeout(300); await idle(p); await p.waitForTimeout(120);
+  };
+  const st = (p) => (p || P).evaluate(() => ({ on: window.__cloud.on, at: window.__cloud.at, err: window.__cloud.err, fresh: window.__cloud.fresh, gh: !!localStorage.getItem('bal:gh'), cloud: JSON.parse(localStorage.getItem('bal:cloud') || 'null') }));
+  const tryKey = async (key, re, what) => {
+    await P.fill(top + '.inp.key', key);
+    await T.tap(top + '[data-a="cloud-connect"]');
+    await P.waitForFunction(() => { const s = document.querySelector('.sheet-wrap.on:last-of-type'); return s && s.querySelector('.err') && !s.querySelector('[data-a="cloud-connect"][disabled]'); });
+    ok(re.test(await T.text(top + '.err')) && !(await st()).gh, what, await T.text(top + '.err'));
+  };
+
+  // --- не подключено ---
+  await T.tap('.tab[data-id="set"]');
+  eq(await T.text('[data-a="cloud"] .val'), 'нет', 'в настройках: «Копия в облаке — нет»');
+  await T.tap('[data-a="cloud"]');
+  ok(/Раз в неделю/.test(await T.text(top + '.sheet')) && await P.locator(top + '.inp.key').count() === 1, 'окно: что это и поле для ключа');
+  await tryKey('', /не похоже на ключ/, 'пустое поле — «не похоже на ключ»');
+  await tryKey('мой ключ 12345', /не похоже на ключ/, 'не ключ — «не похоже на ключ»');
+  eq(GH.log.length, 0, 'пока ключ не похож на ключ, в сеть приложение не ходит');
+  await tryKey(KEY('B'), /не подошёл/, 'чужой ключ — «Ключ не подошёл»');
+  await tryKey(KEY('N'), /не видит хранилище/, 'ключ без доступа к хранилищу — «не видит хранилище»');
+  GH.net = false;
+  await tryKey(A, /Нет связи/, 'нет связи — «Нет связи», ключ не запомнен');
+  GH.net = true; GH.down = true;
+  await tryKey(A, /не отвечает/, 'хранилище не отвечает — так и сказано');
+  GH.down = false;
+  await look(T, 'cl-01-error');
+
+  // --- верный ключ: первая копия сразу ---
+  const local0 = await T.doc();
+  await P.fill(top + '.inp.key', '  ' + A.slice(0, 30) + ' \n' + A.slice(30) + '  ');
+  await T.tap(top + '[data-a="cloud-connect"]');
+  await P.waitForFunction(() => window.__cloud.on && window.__cloud.at && !window.__cloud.busy);
+  await P.waitForTimeout(300);
+  const names = GH.names();
+  ok(names.length === 1 && /^iphone-[A-Za-z0-9]{6}\.json$/.test(names[0]), 'верный ключ (вставлен с пробелами): первая копия сохранена сразу, файл — по устройству', names.join());
+  const mine = names[0];
+  let copy = GH.json(mine);
+  ok(copy.app === 'balance' && copy.v === 1 && copy.device === 'iPhone' && /^\d{4}-\d\d-\d\dT/.test(copy.saved), 'копия в облаке — того же вида, что копия в файл');
+  eq(copy.doc, local0, 'в копии — те же записи, что на устройстве');
+  eq(GH.messages[0], 'Копия 2026-12-20 · iPhone', 'подпись копии: день и устройство');
+  ok(!/github_pat|ghp_/.test(GH.files[mine].text) && !/github_pat/.test(GH.messages.join()), 'ключа в копии и в её подписи нет');
+  ok(!(await P.content()).includes(A) && !JSON.stringify(await T.doc()).includes('github_pat'), 'ключа нет ни на странице, ни в записях');
+  ok(await P.evaluate((k) => Object.keys(localStorage).filter((x) => localStorage.getItem(x).includes(k)).join() === 'bal:gh', A), 'ключ хранится только в одном месте на устройстве');
+  ok(!('token' in (await P.evaluate(() => window.__cloud))) && !JSON.stringify(await P.evaluate(() => Object.assign({}, window.__cloud))).includes('github_pat'), 'снаружи ключ не виден');
+  eq(GH.stray, [], 'запросы идут только в хранилище копий');
+  ok([...GH.auths].every((a) => /^github_pat_/.test(a)), 'каждый запрос — с ключом');
+  ok(/Облако подключено/.test(await T.text('#toast')), 'сообщение «Облако подключено»');
+  let txt = await T.text(top + '.sheet');
+  ok(/Последняя копия\s*20 декабря, 14:00/.test(txt) && /когда записи изменятся/.test(txt) && /iPhone/.test(txt), 'окно: когда последняя копия и когда следующая', txt);
+  ok(await P.locator(top + '[data-a="cloud-save"]').count() === 1 && await P.locator(top + '[data-a="cloud-load"]').count() === 1 && await P.locator(top + '[data-a="cloud-off"]').count() === 1, 'кнопки: сохранить сейчас, восстановить, отключить');
+  await look(T, 'cl-02-on', { wait: 3400 });
+  await P.keyboard.press('Escape'); await P.waitForTimeout(400);
+  eq(await T.text('[data-a="cloud"] .val'), '20 декабря', 'в настройках — день последней копии');
+  ok(/раз в неделю копия сама сохраняется в облако/.test(await T.text('.set-wrap > .hint')), 'подпись в настройках — про облако');
+  await T.tap('[data-a="how"]');
+  ok(/Раз в неделю копия сама сохраняется в облако/.test(await T.text(top + '.sheet')), '«Как это устроено» — тоже');
+  await P.keyboard.press('Escape'); await P.waitForTimeout(400);
+
+  // --- раз в неделю и только если записи менялись ---
+  let n = GH.puts();
+  await P.reload(); await P.waitForTimeout(2300); await idle();
+  ok((await st()).on && GH.puts() === n, 'после перезапуска облако подключено, лишней копии нет');
+  await wakeAt(NOW + 3600000);
+  eq(GH.puts(), n, 'вернулась через час, ничего не меняла — копии нет');
+  await T.tap('.tab[data-id="today"]');
+  await T.rate('food', 3); await P.waitForTimeout(1500);
+  if (await P.locator('.mile').count()) await T.tap('.mile [data-a="mile-ok"].btn');
+  await wakeAt(NOW + 2 * 3600000);
+  ok(GH.puts() === n && !(await st()).fresh, 'поставила оценку в тот же день — копия подождёт недели');
+  await T.tap('.tab[data-id="set"]'); await T.tap('[data-a="cloud"]');
+  ok(/Следующая\s*после 27 декабря/.test(await T.text(top + '.sheet')), 'окно: следующая копия — после 27 декабря', await T.text(top + '.sheet'));
+  await P.keyboard.press('Escape'); await P.waitForTimeout(400);
+  await wakeAt(NOW + 6 * DAY);
+  eq(GH.puts(), n, 'через 6 дней — ещё рано');
+  await wakeAt(NOW + 7 * DAY + 60000);
+  ok(GH.puts() === n + 1 && GH.names().length === 1 && GH.json(mine).doc.days[TODAY].food === 3 && (await st()).fresh, 'через неделю копия обновилась сама: тот же файл, в нём новая оценка');
+  eq(GH.messages[GH.messages.length - 1], 'Копия 2026-12-27 · iPhone', 'подпись новой копии');
+  await wakeAt(NOW + 30 * DAY);
+  eq(GH.puts(), n + 1, 'записи не менялись — новой копии нет и через месяц');
+
+  // --- копию только что меняли с другого места: повтор со свежим номером ---
+  const edit = (v) => P.evaluate((x) => { setScore(todayStr(), 'food', x); }, v);
+  await edit(5); GH.conflict = 1; n = GH.puts();
+  await wakeAt(NOW + 40 * DAY);
+  ok(GH.puts() === n + 2 && (await st()).fresh, 'конфликт записи — приложение повторило и сохранило');
+
+  // --- нет связи: копия не теряется, уходит, когда связь вернулась ---
+  await edit(6); GH.net = false;
+  let was = (await st()).at, len = GH.log.length;
+  await wakeAt(NOW + 50 * DAY);
+  let s = await st();
+  ok(GH.log.length > len && s.at === was && !s.err && !s.fresh, 'без связи копия не сохранилась, ошибки на экране нет');
+  len = GH.log.length;
+  await wakeAt(NOW + 50 * DAY + 600000);
+  eq(GH.log.length, len, 'через 10 минут повторной попытки нет (не чаще раза в час)');
+  GH.net = true;
+  await P.evaluate(() => window.dispatchEvent(new Event('online'))); await P.waitForTimeout(300); await idle();
+  ok((await st()).fresh, 'связь вернулась — копия ушла сама');
+  await edit(7); await T.ctx.setOffline(true); len = GH.log.length;
+  await wakeAt(NOW + 60 * DAY);
+  eq(GH.log.length, len, 'устройство знает, что сети нет, — запросов нет');
+  await T.ctx.setOffline(false);
+  await P.evaluate(() => window.dispatchEvent(new Event('online'))); await P.waitForTimeout(300); await idle();
+  ok((await st()).fresh, 'сеть появилась — копия ушла');
+
+  // --- ключ перестал работать ---
+  GH.good.clear(); GH.good.add(C);
+  await edit(8);
+  await wakeAt(NOW + 70 * DAY);
+  s = await st();
+  ok(s.err === 'auth' && !s.fresh, 'ключ отозван — копия не сохранилась, это запомнено');
+  eq(await T.text('[data-a="cloud"] .val'), 'нужен ключ', 'в настройках тихо: «нужен ключ»');
+  ok(!(await P.locator('#toast.on').count()) && !(await P.locator('.sheet-wrap.on').count()), 'никаких окон и сообщений об ошибке сами не появляются');
+  len = GH.log.length;
+  await wakeAt(NOW + 71 * DAY);
+  eq(GH.log.length, len, 'с негодным ключом приложение в сеть больше не ходит');
+  await T.tap('[data-a="cloud"]');
+  ok(/Ключ перестал работать/.test(await T.text(top + '.sheet')) && await P.locator(top + '.inp.key').count() === 1, 'окно: ключ перестал работать, поле для нового');
+  await look(T, 'cl-03-key');
+  await P.fill(top + '.inp.key', C);
+  await T.tap(top + '[data-a="cloud-connect"]');
+  await P.waitForFunction(() => window.__cloud.on && !window.__cloud.err && window.__cloud.fresh && !window.__cloud.busy);
+  ok(GH.names().length === 1 && GH.names()[0] === mine && GH.json(mine).doc.days['2027-02-18'].food === 8, 'новый ключ — копия сохранена в тот же файл', GH.names().join());
+
+  // --- «Сохранить сейчас» ---
+  await edit(9); n = GH.puts();
+  await P.waitForTimeout(3300);
+  await T.tap(top + '[data-a="cloud-save"]');
+  await P.waitForFunction(() => window.__cloud.fresh && !window.__cloud.busy);
+  ok(GH.puts() === n + 1 && /Копия сохранена/.test(await T.text('#toast')), '«Сохранить сейчас» сохраняет сразу, не дожидаясь недели');
+
+  // --- восстановить из облака: копии всех устройств складываются, чужие файлы не мешают ---
+  const other = demo(6, at('2026-09-10T12:00:00'), { solid: true });
+  other.factors.fTravel01 = { id: 'fTravel01', name: 'В дороге', emo: '🚗', g: '', k: 'yn', o: 30, u: 5 };
+  GH.put('mac-abc123.json', { app: 'balance', v: 1, saved: '2026-09-10T04:00:00.000Z', device: 'Mac', doc: other });
+  GH.files['README.md'] = { text: '# копии', sha: 'r1' };
+  GH.files['pc-zzz999.json'] = { text: 'это не копия', sha: 'r2' };
+  n = GH.puts();
+  await T.tap(top + '[data-a="cloud-load"]');
+  await P.waitForSelector('.sheet-wrap.on:last-of-type [data-a="load-yes"]');
+  ok(/Восстановить из облака/.test(await T.text(top + '.sheet')), 'перед восстановлением — окно «Восстановить из облака»');
+  eq(await P.locator(top + '.stat .val').allTextContents(), ['6', '0', '1'], 'показано, что изменится: 6 новых дней и фактор с другого устройства');
+  await look(T, 'cl-04-restore');
+  await T.tap(top + '[data-a="load-yes"]'); await P.waitForTimeout(500);
+  let doc = await T.doc();
+  ok(doc.days['2026-09-09'] && doc.factors.fTravel01 && doc.days['2027-03-01'].food === 9, 'записи другого устройства добавились, свои не пропали');
+  ok(/добавлены/.test(await T.text('#toast')) && await P.locator('#toast [data-a="undo"]').count() === 1, 'восстановление можно отменить');
+  await idle();
+  eq(GH.puts(), n, 'сразу после восстановления лишней копии нет — уйдёт через неделю');
+  const mac = GH.files['mac-abc123.json'].sha;
+
+  // --- новое устройство: записи возвращаются из облака ---
+  let T2 = await open([744, 1133], { started: true, gh: GH, ua: IPAD_UA.replace('Macintosh; Intel Mac OS X 10_15_7', 'iPad; CPU OS 18_1 like Mac OS X'), tag: 'облако: новое устройство' }), P2 = T2.page;
+  await T2.tap('.tab[data-id="set"]'); await T2.tap('[data-a="cloud"]');
+  await P2.fill(top + '.inp.key', C);
+  await T2.tap(top + '[data-a="cloud-connect"]');
+  await P2.waitForSelector('.sheet-wrap.on:last-of-type [data-a="load-yes"]');
+  ok(/Восстановить из облака/.test(await T2.text(top + '.sheet')) && GH.puts() === n, 'новое устройство: после ключа сразу предложено вернуть записи; пустая копия в облако не ушла');
+  const total = new Set(Object.keys(GH.json(mine).doc.days).concat(Object.keys(other.days))).size;
+  eq((await P2.locator(top + '.stat .val').allTextContents())[0], String(total), 'в окне — все дни со всех устройств');
+  await look(T2, 'cl-05-new-device');
+  await T2.tap(top + '[data-a="load-yes"]');
+  await P2.waitForFunction(() => window.__cloud.at && !window.__cloud.busy);
+  doc = await T2.doc();
+  ok(Object.keys(doc.days).length === total && doc.days['2026-09-09'] && doc.days[TODAY].food === 3, 'записи на новом устройстве восстановлены');
+  ok(GH.names().some((x) => /^ipad-[A-Za-z0-9]{6}\.json$/.test(x)) && GH.files[mine] && GH.files['mac-abc123.json'].sha === mac, 'у нового устройства своя копия, чужие копии не тронуты', GH.names().join());
+  await T2.close();
+
+  // --- облако пустое, записей нет: первая копия — когда появится первая запись ---
+  const GH2 = ghMock();
+  T2 = await open(PHONE, { started: true, gh: GH2, ua: IPHONE_UA, tag: 'облако: пусто' }); P2 = T2.page;
+  await T2.tap('.tab[data-id="set"]'); await T2.tap('[data-a="cloud"]');
+  await P2.fill(top + '.inp.key', A);
+  await T2.tap(top + '[data-a="cloud-connect"]');
+  await P2.waitForFunction(() => window.__cloud.on && !document.querySelector('.sheet [data-a="cloud-connect"]'));
+  await P2.waitForTimeout(500);
+  ok(GH2.puts() === 0 && await P2.locator('.sheet-wrap.on').count() === 1 && /когда появятся записи/.test(await T2.text(top + '.sheet')), 'записей нет и облако пустое: копии нет, «следующая — когда появятся записи»');
+  await P2.keyboard.press('Escape'); await P2.waitForTimeout(400);
+  await T2.tap('.tab[data-id="today"]'); await T2.rate('food', 8); await P2.waitForTimeout(1300);
+  await wakeAt(NOW + 60000, P2);
+  ok(GH2.puts() === 1 && GH2.json(GH2.names()[0]).doc.days[TODAY].food === 8, 'появилась первая запись — первая копия ушла при следующем открытии');
+  await T2.close();
+
+  // --- отключить ---
+  await P.waitForTimeout(3300);
+  await T.tap(top + '[data-a="cloud-off"]');
+  await look(T, 'cl-06-off-ask');
+  await T.tap(top + '[data-a="ask-no"]'); await P.waitForTimeout(400);
+  ok((await st()).on, '«Отмена» — облако осталось подключено');
+  await T.tap(top + '[data-a="cloud-off"]');
+  await T.tap(top + '[data-a="ask-yes"]'); await P.waitForTimeout(500);
+  s = await st();
+  ok(!s.on && !s.gh && !s.cloud, 'отключили: ключ с устройства стёрт');
+  ok(/Раз в неделю/.test(await T.text(top + '.sheet')) && await P.locator(top + '.inp.key').count() === 1, 'окно снова предлагает подключить');
+  await P.keyboard.press('Escape'); await P.waitForTimeout(400);
+  eq(await T.text('[data-a="cloud"] .val'), 'нет', 'в настройках снова «нет»');
+  ok(GH.files[mine] && Object.keys(await T.doc().then((d) => d.days)).length > 30, 'копии в облаке и записи на устройстве остались');
+  await edit(4); len = GH.log.length;
+  await wakeAt(NOW + 120 * DAY);
+  eq(GH.log.length, len, 'после отключения приложение в хранилище не ходит');
+  await T.close();
+
+  // --- заставка: копия ждёт, пока она уйдёт ---
+  const GH3 = ghMock();
+  T = await open(PHONE, { doc: demo(12, NOW), gh: GH3, ua: IPHONE_UA, splash: true, keys: { gh: { token: A, dev: 'abc123', kind: 'iPhone' } }, tag: 'облако и заставка' }); P = T.page;
+  await P.waitForTimeout(2600);
+  eq(GH3.log.length, 0, 'пока на экране заставка, копия ждёт');
+  await P.evaluate(() => window.__splash.finish());
+  await P.waitForFunction(() => window.__cloud.at && !window.__cloud.busy);
+  eq(GH3.names(), ['iphone-abc123.json'], 'заставка ушла — копия сохранилась');
+  await T.close();
+
+  // --- компьютер: мышь и клавиатура, Enter в поле подключает ---
+  const GH4 = ghMock();
+  T = await open([1470, 956], { doc: demo(12, NOW), gh: GH4, mouse: true, ua: IPAD_UA, tag: 'облако: компьютер' }); P = T.page;
+  await T.tap('.tab[data-id="set"]'); await T.tap('[data-a="cloud"]');
+  await T.tap(top + '.inp.key');
+  await P.keyboard.type(A); await P.keyboard.press('Enter');
+  await P.waitForFunction(() => window.__cloud.at && !window.__cloud.busy);
+  ok(/^mac-[A-Za-z0-9]{6}\.json$/.test(GH4.names()[0]) && GH4.json(GH4.names()[0]).device === 'Mac', 'на компьютере: Enter в поле подключает, копия — «Mac»', GH4.names().join());
+  ok(await P.evaluate(() => getComputedStyle(document.querySelector('.set-wrap')).display !== 'none'), 'экран настроек на месте');
+  await look(T, 'cl-07-mac', { wait: 3400 });
+  await T.close();
+}
+
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   URL0 = 'http://127.0.0.1:' + server.address().port + '/';
@@ -1221,6 +1536,7 @@ async function splash() {
   put('dev', 1);
   await run('scenes', scenarios);
   await run('splash', splash);
+  await run('cloud', cloud);
   put('dev', 1);
   await run('upd', updates);
   const uniq = [...new Set(allErrs)];

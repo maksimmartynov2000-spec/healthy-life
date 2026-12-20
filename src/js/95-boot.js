@@ -4,13 +4,16 @@ if (started()) keepStorage();
 // приложение нарисовано — заставка может показать «Коснитесь, чтобы начать»; вопрос после полуночи — когда она уйдёт
 if (!window.__holdSplash) Splash.ready(); // __holdSplash — для проверок: «приложение ещё грузится»
 Splash.after(() => setTimeout(nightAsk, 450));
+// копия в облаке (если подключена): раз в неделю, когда приложение открыли, вернулись в него или появилась связь
+Splash.after(() => setTimeout(() => Cloud.tick(), 1500));
 
 // ---------- смена дня ----------
 let lastDay = todayStr(); // какой день был, когда экран рисовали
 function wake() {
   if (todayStr() !== lastDay) { lastDay = todayStr(); if (!SHEETS.length && started()) { noteFlush(); render(); } }
-  if (!Splash.on) nightAsk();
+  if (!Splash.on) { nightAsk(); Cloud.tick(); }
 }
+window.addEventListener('online', () => { if (!Splash.on) Cloud.tick(true); });
 setInterval(() => { if (document.visibilityState === 'visible') wake(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
 window.addEventListener('pageshow', (e) => { if (e.persisted) wake(); });
@@ -120,3 +123,4 @@ if (UPD_ON) {
 // для проверок (tools/check.js)
 window.__upd = { get build() { return BUILD; }, get on() { return UPD_ON; }, get found() { return updNew; }, check: () => updCheck(true), busy: isBusy };
 window.__app = { get doc() { return DOC; }, get tab() { return TAB; }, day: shownDay, render, nightAsk, Core, Cheer };
+window.__cloud = { get on() { return Cloud.on; }, get busy() { return Cloud.busy; }, get at() { return Cloud.at; }, get err() { return Cloud.err; }, get fresh() { return Cloud.fresh; }, tick: (f) => Cloud.tick(f) }; // ключа здесь нет

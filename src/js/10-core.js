@@ -228,6 +228,37 @@ const Core = (() => {
     return i;
   }
 
+  // ---------- копия в облаке ----------
+  const WEEK_MS = 7 * 86400000;
+  // короткий отпечаток текста (FNV-1a): менялись ли записи с прошлой копии
+  function hash(s) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return (h >>> 0).toString(36);
+  }
+  // Пора ли сохранять копию: st = {at, hash} — прошлая удачная копия, h — отпечаток записей сейчас.
+  // Первая копия — сразу; дальше — раз в неделю и только если записи менялись. Пустой журнал не сохраняется.
+  function cloudDue(st, nowMs, h, hasDays) {
+    if (!hasDays) return false;
+    if (!st || !st.at) return true;
+    if (st.hash === h) return false;
+    return Math.abs(nowMs - st.at) >= WEEK_MS; // часы устройства перевели назад — тоже пора
+  }
+  // какое это устройство (для названия копии); touch — сколько пальцев понимает экран: iPad называет себя Mac
+  function devKind(ua, touch) {
+    ua = String(ua || '');
+    if (/iPhone|iPod/.test(ua)) return 'iPhone';
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return 'iPad';
+    if (/Android/.test(ua)) return 'Android';
+    if (/Macintosh/.test(ua)) return 'Mac';
+    return 'Компьютер';
+  }
+  const DEV_FILE = { iPhone: 'iphone', iPad: 'ipad', Android: 'android', Mac: 'mac' };
+  // имя файла копии: вид устройства и его номер — у каждого устройства своя копия, они не затирают друг друга
+  const copyName = (kind, dev) => (DEV_FILE[kind] || 'pc') + '-' + String(dev || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12) + '.json';
+  // несколько копий — в один журнал (по каждому дню остаётся то, что меняли позже)
+  const mergeAll = (docs) => docs.reduce((a, d) => merge(a, d), blank());
+
   return {
     toDay, fromDay, addDays, diff, isDate, weekday, addMonths, localDate, weekStart, monthLen,
     MONTHS, MONTHS_GEN, MONTHS_SHORT, WD_SHORT, WD_FULL, plural, dayMonth, dateText, dayWd,
@@ -236,5 +267,6 @@ const Core = (() => {
     groups, factors, layout, nextOrder, factorDays,
     streakLog, streakFood, streakSport, MILESTONES, milestone, ratedCount,
     NIGHT_H, nightDate, draw,
+    WEEK_MS, hash, cloudDue, devKind, copyName, mergeAll,
   };
 })();
