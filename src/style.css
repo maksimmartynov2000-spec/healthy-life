@@ -526,6 +526,80 @@ html.lock #toast { bottom: calc(max(12px, var(--sb)) + 12px); }
 @keyframes b-zzz { 0% { opacity: 0; transform: translate(-3px, 4px); } 30% { opacity: .95; } 100% { opacity: 0; transform: translate(4px, -9px); } }
 @keyframes b-poke { 0% { transform: none; } 35% { transform: scale(1.1, .88); } 70% { transform: scale(.96, 1.05); } 100% { transform: none; } }
 
+/* ---------- заставка ---------- */
+/* Сцена — 300 × 260 единиц, --u пикселей в единице (считает layout в 90-splash.js). Базовый вид элемента — последний кадр,
+   появление — анимацией из 90-splash.js. Блок — по центру экрана: поля сверху и снизу одинаковые, в нижнем — «Коснитесь…». */
+html.nosplash #splash { display: none; }
+#splash {
+  --u: 1px;
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden;
+  padding: calc(var(--st) + 62px) 16px calc(var(--sb) + 62px);
+  background: radial-gradient(120% 72% at 50% 0%, #3B2D74 0%, #251C49 44%, #15111F 100%);
+  color: var(--text); transition: opacity .45s ease, visibility .45s;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
+}
+#splash.out { opacity: 0; visibility: hidden; pointer-events: none; }
+#splash.can { cursor: pointer; }
+.sp-sky { position: absolute; inset: 0; pointer-events: none; }
+.sp-in { position: relative; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.sp-stage { position: relative; flex: none; width: calc(var(--u) * 300); height: calc(var(--u) * 260); }
+.sp-stage > * { position: absolute; }
+.sp-foot { display: flex; flex-direction: column; align-items: center; flex: none; }
+.sp-title { font-size: 42px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; white-space: nowrap; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; padding: 0 2px 3px; }
+.sp-sub { margin-top: 5px; font-size: 16px; font-weight: 600; color: var(--text2); white-space: nowrap; }
+.sp-bar { width: 140px; height: 5px; margin-top: 18px; border-radius: 99px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+.sp-bar i { display: block; height: 100%; border-radius: 99px; background: var(--grad); animation: sp-load 10s cubic-bezier(.3, .6, .4, 1) both; }
+@keyframes sp-load { from { transform: translateX(-100%); } }
+.sp-hint { position: absolute; left: 0; right: 0; bottom: calc(var(--sb) + 24px); text-align: center; font-size: 16px; font-weight: 600; color: var(--text2); opacity: 0; transform: translateY(6px); transition: opacity .6s ease, transform .6s ease; }
+#splash.can .sp-hint { opacity: 1; transform: none; }
+/* телефон боком: сцена слева во всю высоту, название справа */
+#splash.land { padding: calc(var(--st) + 46px) 20px calc(var(--sb) + 46px); }
+#splash.land .sp-in { flex-direction: row; gap: 34px; }
+#splash.land .sp-hint { bottom: calc(var(--sb) + 14px); }
+@media (min-width: 700px) and (min-height: 700px) {
+  #splash { padding-top: calc(var(--st) + 76px); padding-bottom: calc(var(--sb) + 76px); }
+  .sp-in { gap: 26px; }
+  .sp-title { font-size: 62px; }
+  .sp-sub { font-size: 21px; margin-top: 6px; }
+  .sp-bar { width: 200px; height: 6px; margin-top: 24px; }
+  .sp-hint { font-size: 18px; bottom: calc(var(--sb) + 30px); }
+}
+/* кружок дня: две половинки, пустые — как в календаре */
+.sp-day { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--d) * .065); width: var(--d); height: var(--d); }
+.sp-day > i { position: relative; display: block; background: rgba(255, 255, 255, .11); }
+.sp-day > i:first-child { border-radius: 999px 0 0 999px; }
+.sp-day > i:last-child { border-radius: 0 999px 999px 0; }
+.sp-day b { position: absolute; inset: 0; border-radius: inherit; }
+.sp-day > i:first-child b { transform-origin: 100% 50%; }
+.sp-day > i:last-child b { transform-origin: 0 50%; }
+.sp-at { width: max-content; transform: translate(-50%, -50%); }
+.sp-chip { display: flex; align-items: center; gap: calc(var(--u) * 7); height: calc(var(--u) * 38); padding: 0 calc(var(--u) * 14); border-radius: 99px; background: #3A3160; color: var(--text); font-size: calc(var(--u) * 15.5); font-weight: 650; white-space: nowrap; box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 18) rgba(8, 4, 22, .35); }
+.sp-chip .ic { width: calc(var(--u) * 19); height: calc(var(--u) * 19); color: var(--acc); }
+.sp-chip .emo { font-size: calc(var(--u) * 19); line-height: 1; }
+.sp-chip .n { display: grid; place-items: center; min-width: calc(var(--u) * 26); height: calc(var(--u) * 26); margin-right: calc(var(--u) * -6); border-radius: calc(var(--u) * 9); color: var(--ink); font-size: calc(var(--u) * 16); font-weight: 800; font-variant-numeric: tabular-nums; }
+.sp-chip.rest { background: var(--rest); color: var(--ink); }
+.sp-chip.rest .ic { color: var(--ink); }
+.sp-arr { inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.sp-arr path { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.sp-gem svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.sp-bun .bunny { pointer-events: none; }
+.sp-wd { width: calc(var(--u) * 32); text-align: center; font-size: calc(var(--u) * 13); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #B9AED6; }
+.sp-moon { width: calc(var(--u) * 46); height: calc(var(--u) * 46); }
+.sp-moon .ic { width: 100%; height: 100%; stroke: none; }
+.sp-moon .ic .f { fill: #FFE7B0; fill-opacity: 1; }
+.sp-say { padding: calc(var(--u) * 12) calc(var(--u) * 14); border-radius: calc(var(--u) * 19); background: #F3ECFF; color: #2B2147; font-size: calc(var(--u) * 15.5); font-weight: 650; line-height: 1.32; white-space: nowrap; transform-origin: 0 50%; box-shadow: 0 calc(var(--u) * 8) calc(var(--u) * 24) rgba(8, 4, 22, .3); }
+.sp-say::before { content: ""; position: absolute; left: calc(var(--u) * -6); top: 50%; width: calc(var(--u) * 15); height: calc(var(--u) * 15); margin-top: calc(var(--u) * -7.5); border-radius: calc(var(--u) * 4); background: inherit; transform: rotate(45deg); }
+/* шкала */
+.sp-card { border-radius: calc(var(--u) * 24); background: var(--card); box-shadow: 0 calc(var(--u) * 10) calc(var(--u) * 30) rgba(8, 4, 22, .35); }
+.sp-rh { display: flex; align-items: center; gap: calc(var(--u) * 9); font-size: calc(var(--u) * 19); font-weight: 750; letter-spacing: -.01em; }
+.sp-rh .ic { width: calc(var(--u) * 32); height: calc(var(--u) * 32); padding: calc(var(--u) * 6.5); border-radius: 50%; background: var(--card2); color: var(--acc); }
+.sp-rv { display: flex; align-items: baseline; gap: calc(var(--u) * 7); transform-origin: 100% 60%; white-space: nowrap; }
+.sp-rv i { font-style: normal; font-size: calc(var(--u) * 13.5); font-weight: 600; color: var(--text2); }
+.sp-rv b { font-size: calc(var(--u) * 27); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.sp-pl { display: grid; place-items: center; border-radius: calc(var(--u) * 9); color: rgba(29, 20, 51, .85); font-size: calc(var(--u) * 13.5); font-weight: 750; font-variant-numeric: tabular-nums; }
+.sp-pl.cur { z-index: 1; color: var(--ink); font-size: calc(var(--u) * 15); font-weight: 800; box-shadow: 0 0 0 calc(var(--u) * 2) #fff, 0 calc(var(--u) * 6) calc(var(--u) * 20) rgba(146, 216, 138, .55); }
+.sp-touch { z-index: 2; width: calc(var(--u) * 26); height: calc(var(--u) * 26); border-radius: 50%; background: rgba(255, 255, 255, .9); box-shadow: 0 0 0 calc(var(--u) * 7) rgba(255, 255, 255, .25), 0 0 calc(var(--u) * 22) rgba(255, 255, 255, .7); }
+
 @media (hover: hover) and (pointer: fine) {
   .chip:hover, .btn:hover, .wd:hover, .top-btn:hover, .emo-b:hover, .sheet-x:hover { filter: brightness(1.12); }
   .cd:hover:not(.blank), .ym:hover, button.frow:hover { background: var(--card); }

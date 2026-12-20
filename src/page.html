@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="app-build" content="dev">
-<meta name="app-version" content="1">
+<meta name="app-version" content="2">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#15111F">
@@ -21,11 +21,24 @@
   Метка сборки (app-build) должна оставаться в самом начале файла: её ставит tools/stamp.py,
   а приложение сравнивает её со свежим index.html на сайте и обновляется само.
 -->
+<script>if(/[?&](v=|splash=0)/.test(location.search)||window.__noSplash)document.documentElement.classList.add("nosplash")</script>
 <style>
 /*@CSS@*/
 </style>
 </head>
 <body>
+<div id="splash" aria-hidden="true">
+  <div class="sp-sky"></div>
+  <div class="sp-in">
+    <div class="sp-stage"></div>
+    <div class="sp-foot">
+      <div class="sp-title">Balance</div>
+      <div class="sp-sub">Питание и спорт — день за днём</div>
+      <div class="sp-bar"><i></i></div>
+    </div>
+  </div>
+  <div class="sp-hint">Коснитесь, чтобы начать</div>
+</div>
 <div id="app"></div>
 <nav id="tabs" hidden aria-label="Разделы"></nav>
 <div id="sheets"></div>
