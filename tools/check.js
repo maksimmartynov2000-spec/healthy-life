@@ -1,5 +1,5 @@
 // Проверка приложения в настоящем браузере (Chromium, Playwright).
-//   node tools/check.js          — всё (около 4 минут)
+//   node tools/check.js          — всё (около 9 минут); node tools/check.js splash — только заставка
 //   node tools/check.js quick    — только iPhone 12 Pro Max и iPad mini лёжа, сценарии те же
 // Вид: все экраны и окна на 11 размерах экрана — нет прокрутки вбок, ничего за краем, кнопки не меньше 44 px,
 //   поля не мельче 16 px, текст не мельче 12 px, текст не обрезан, окно целиком на экране.
@@ -7,6 +7,8 @@
 //   сохранение, листание дней и недель, будущий день, вопрос после полуночи, календарь (лента в обе стороны,
 //   «К сегодняшнему дню», фактор, год), настройки, факторы и группы, копия в файл и обратно, круглые серии,
 //   «уменьшение движения», клавиатура и мышь, самообновление, работа без интернета, скорость на 1500 днях.
+// Заставка: шесть сцен на всех экранах (последний кадр), ход по шагам, касание с 5-й секунды, сама через 10 с,
+//   не та же сцена подряд, «уменьшение движения», нет после самообновления.
 // Скриншоты — в .work/check/ (в git не попадают): посмотреть их глазами.
 const { chromium } = require('playwright');
 const http = require('http');
@@ -75,13 +77,14 @@ async function open(size, o) {
   await page.addInitScript((a) => {
     window.__now = a.now;
     if (!a.sw) window.__noSw = true;
+    if (!a.splash) window.__noSplash = true;
     if (!localStorage.getItem('chk:seeded')) {
       localStorage.setItem('chk:seeded', '1');
       if (a.doc) localStorage.setItem('bal:doc', JSON.stringify(a.doc));
       if (a.started) localStorage.setItem('bal:started', '1');
       for (const k of Object.keys(a.keys || {})) localStorage.setItem('bal:' + k, JSON.stringify(a.keys[k]));
     }
-  }, { now: o.now === undefined ? NOW : o.now, sw: !!o.sw, doc: o.doc || null, started: o.started !== false && (o.started || !!o.doc), keys: o.keys || null });
+  }, { now: o.now === undefined ? NOW : o.now, sw: !!o.sw, splash: !!o.splash, doc: o.doc || null, started: o.started !== false && (o.started || !!o.doc), keys: o.keys || null });
   await page.goto(o.url || URL0);
   await page.waitForTimeout(250);
   const cdp = o.mouse ? null : await ctx.newCDPSession(page);
@@ -948,6 +951,264 @@ async function updates() {
   await T.close();
 }
 
+// ======================================================================================================
+// Заставка: все шесть сцен на всех экранах (последний кадр), ход по секундам, касание, «уменьшение движения».
+function splashProbe() {
+  const W = window.innerWidth, H = window.innerHeight, bad = [];
+  const sp = document.querySelector('#splash'), stage = sp.querySelector('.sp-stage');
+  const R = (el) => el.getBoundingClientRect();
+  const name = (el) => (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).join('.') : el.tagName.toLowerCase()) + (el.textContent && el.children.length === 0 ? '«' + el.textContent.trim().slice(0, 14) + '»' : '');
+  const u = parseFloat(getComputedStyle(sp).getPropertyValue('--u'));
+  // 1. всё на экране
+  for (const el of [...sp.querySelectorAll('.sp-stage *, .sp-foot *, .sp-hint')]) {
+    const r = R(el);
+    if (!r.width || !r.height || el.closest('.sp-touch') || el.matches('.sp-touch')) continue;
+    if (getComputedStyle(el).opacity === '0' && el.closest('.bunny')) continue; // запасные лица зайчика
+    if (r.left < -0.5 || r.top < -0.5 || r.right > W + 0.5 || r.bottom > H + 0.5) bad.push('за краем: ' + name(el));
+  }
+  // 2. текст не мельче 12 px и не обрезан, название и подпись — в одну строку
+  for (const el of [...sp.querySelectorAll('.sp-chip, .sp-wd, .sp-say, .sp-rh span, .sp-rv i, .sp-rv b, .sp-pl, .sp-title, .sp-sub, .sp-hint')]) {
+    const cs = getComputedStyle(el), fs = parseFloat(cs.fontSize);
+    if (fs < 12) bad.push('мелко (' + fs.toFixed(1) + '): ' + name(el));
+    if (el.scrollWidth > el.clientWidth + 1) bad.push('текст обрезан: ' + name(el));
+  }
+  for (const s of ['.sp-title', '.sp-sub', '.sp-hint', '.sp-chip', '.sp-wd']) {
+    for (const el of sp.querySelectorAll(s)) { const r = R(el), fs = parseFloat(getComputedStyle(el).fontSize); if (r.height > fs * 2.7) bad.push('не в одну строку: ' + name(el)); }
+  }
+  if (parseFloat(getComputedStyle(sp.querySelector('.sp-sub')).fontSize) < 13) bad.push('подпись мельче 13 px');
+  // 3. последний кадр: всё, что появляется по шагам, видно
+  for (const el of stage.querySelectorAll('[data-p], [data-f], [data-rise], [data-say], [data-cur], [data-w], [data-h]')) {
+    if (parseFloat(getComputedStyle(el).opacity) < 0.99) bad.push('в последнем кадре не видно: ' + name(el));
+  }
+  // 4. блок по центру, сцена, подписи и «Коснитесь» не наезжают друг на друга
+  const inn = R(sp.querySelector('.sp-in')), st = R(stage), foot = R(sp.querySelector('.sp-foot')), hint = R(sp.querySelector('.sp-hint')), ttl = R(sp.querySelector('.sp-title'));
+  if (Math.abs((inn.top + inn.bottom) / 2 - H / 2) > 3 || Math.abs((inn.left + inn.right) / 2 - W / 2) > 3) bad.push('блок не по центру: ' + Math.round((inn.top + inn.bottom) / 2 - H / 2) + ', ' + Math.round((inn.left + inn.right) / 2 - W / 2));
+  const land = sp.classList.contains('land');
+  if (land ? foot.left < st.right + 8 : foot.top < st.bottom + 8) bad.push('подписи наезжают на сцену');
+  // «Коснитесь» стоит по центру экрана: строка может проходить под сценой, но сам текст не задевает ни её, ни подписи
+  const hr = document.createRange(); hr.selectNodeContents(sp.querySelector('.sp-hint'));
+  const ht = hr.getBoundingClientRect();
+  if (ht.top < inn.bottom + 10) bad.push('«Коснитесь» наезжает на блок: ' + Math.round(ht.top - inn.bottom));
+  if (hint.bottom > H - 8) bad.push('«Коснитесь» прижато к краю');
+  if (ttl.width > W - 24) bad.push('название шире экрана');
+  // 5. предметы сцены не наезжают друг на друга
+  const body = (el) => { // у зайчика — тело и уши, без искр и сердечек вокруг
+    if (!el.matches('.sp-bun')) return R(el);
+    const a = R(el.querySelector('.b-body')), e1 = R(el.querySelector('.b-earL')), e2 = R(el.querySelector('.b-earR'));
+    return { left: Math.min(a.left, e1.left, e2.left), right: Math.max(a.right, e1.right, e2.right), top: Math.min(a.top, e1.top, e2.top), bottom: a.bottom };
+  };
+  const things = [...stage.querySelectorAll('.sp-chip, .sp-day, .sp-bun, .sp-say, .sp-card, .sp-wd, .sp-gem, .sp-moon')];
+  for (let i = 0; i < things.length; i++) for (let j = i + 1; j < things.length; j++) {
+    const a = body(things[i]), b = body(things[j]);
+    const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    if (ox > 1 && oy > 1) bad.push('наезжают: ' + name(things[i]) + ' и ' + name(things[j]));
+  }
+  const card = stage.querySelector('.sp-card');
+  if (card) { // шкала: всё внутри карточки, плашки не наезжают, оценка не задевает заголовок
+    const c = R(card), pls = [...stage.querySelectorAll('.sp-pl:not(.cur)')].map(R);
+    for (const el of stage.querySelectorAll('.sp-pl:not(.cur), .sp-rh, .sp-rv')) { const r = R(el); if (r.left < c.left + 2 || r.right > c.right - 2 || r.top < c.top + 2 || r.bottom > c.bottom - 2) bad.push('вне карточки: ' + name(el)); }
+    for (let i = 1; i < pls.length; i++) if (pls[i].left < pls[i - 1].right + 1) bad.push('плашки шкалы наезжают');
+    if (pls.length !== 10) bad.push('плашек шкалы не десять');
+    if (R(stage.querySelector('.sp-rv')).left < R(stage.querySelector('.sp-rh')).right + 6) bad.push('оценка наезжает на заголовок');
+  }
+  // 6. стрелки: сплошные, не перечёркивают подписи и не пересекаются; кончаются у кружка дня
+  const boxes = [...stage.querySelectorAll('.sp-chip, .sp-say, .sp-wd, .sp-gem, .sp-moon')].map(R);
+  const lines = [...stage.querySelectorAll('.sp-arr path[data-w]')];
+  const pts = lines.map((p) => {
+    const L = p.getTotalLength(), m = p.getScreenCTM(), out = [];
+    for (let i = 0; i <= 24; i++) { const q = p.getPointAtLength(L * i / 24); out.push({ x: q.x * m.a + m.e, y: q.y * m.d + m.f, k: i / 24 }); }
+    return out;
+  });
+  lines.forEach((p, n) => {
+    const cs = getComputedStyle(p);
+    if (cs.strokeDasharray !== 'none') { const d = cs.strokeDasharray.split(/[ ,]+/).map(parseFloat); if (!(d[1] > d[0])) bad.push('стрелка: промежуток штриха не длиннее линии'); }
+    if (cs.strokeLinecap !== 'round') bad.push('стрелка: концы не круглые');
+    for (const q of pts[n]) if (q.k > 0.14 && q.k < 0.9) for (const b of boxes) if (q.x > b.left && q.x < b.right && q.y > b.top && q.y < b.bottom) { bad.push('стрелка ' + (n + 1) + ' перечёркивает подпись'); break; }
+    const end = pts[n][24], days = [...stage.querySelectorAll('.sp-day')].map(R);
+    const near = days.some((d) => { const cx = (d.left + d.right) / 2, cy = (d.top + d.bottom) / 2, dist = Math.hypot(end.x - cx, end.y - cy) - d.width / 2; return dist > -2 && dist < 12 * u; });
+    if (!near) bad.push('стрелка ' + (n + 1) + ' кончается не у кружка');
+    for (let k = n + 1; k < lines.length; k++) for (const a of pts[n]) for (const b of pts[k]) if (Math.hypot(a.x - b.x, a.y - b.y) < 6 * u) { bad.push('стрелки ' + (n + 1) + ' и ' + (k + 1) + ' сходятся'); return; }
+  });
+  return { bad: [...new Set(bad)].slice(0, 10), u, scene: +sp.dataset.scene, land };
+}
+async function splash() {
+  console.log('Заставка:');
+  const pnow = (P) => P.evaluate(() => performance.now());
+  const until = async (P, ms) => { const t = await pnow(P); if (t < ms) await P.waitForTimeout(ms - t); };
+  const on = (P) => P.evaluate(() => !!document.querySelector('#splash:not(.out)') && window.__splash.on);
+  const NAMES = ['Две половинки', 'Шкала', 'Неделя', 'День отдыха', 'Что влияло', 'Один день не решает'];
+
+  // --- последний кадр каждой сцены на каждом экране ---
+  for (const [sz, w, h, mouse] of SIZES) {
+    for (let n = 1; n <= 6; n++) {
+      const T = await open([w, h], { doc: demo(10, NOW), splash: true, mouse: !!mouse, url: URL0 + '?scene=' + n, tag: 'заставка ' + sz });
+      await T.page.evaluate(() => { window.__splash.seek(9600); document.querySelector('#splash').classList.add('can'); });
+      await T.page.waitForTimeout(750);
+      const r = await T.page.evaluate(splashProbe);
+      ok(r.scene === n && !r.bad.length, 'заставка ' + sz + ', сцена ' + n + ' «' + NAMES[n - 1] + '»: всё на экране, по центру, ничего не наезжает', r.bad.join('; '));
+      await T.shot('splash-' + sz + '-' + n);
+      await T.close();
+    }
+  }
+  if (QUICK) { // в быстрой проверке — ещё экраны из задания владельца, по одной сцене
+    for (const [sz, w, h, n] of [['i15', 393, 852, 5], ['small', 320, 568, 2], ['android', 360, 640, 6], ['mini', 744, 1133, 4]]) {
+      const T = await open([w, h], { doc: demo(10, NOW), splash: true, url: URL0 + '?scene=' + n, tag: 'заставка ' + sz });
+      await T.page.evaluate(() => { window.__splash.seek(9600); document.querySelector('#splash').classList.add('can'); });
+      await T.page.waitForTimeout(750);
+      const r = await T.page.evaluate(splashProbe);
+      ok(r.scene === n && !r.bad.length, 'заставка ' + sz + ', сцена ' + n + ': всё на экране', r.bad.join('; '));
+      await T.shot('splash-' + sz + '-' + n);
+      await T.close();
+    }
+  }
+
+  // --- сцена строится по шагам; анимируются только transform и opacity (у стрелок — ещё штрих) ---
+  for (let n = 1; n <= 6; n++) {
+    const T = await open([393, 852], { doc: demo(10, NOW), splash: true, url: URL0 + '?scene=' + n, tag: 'заставка шаги' }), P = T.page;
+    const seen = [];
+    for (const ms of [250, 1500, 2700, 3900, 5100, 6600]) {
+      await P.evaluate((ms) => window.__splash.seek(ms), ms);
+      await P.waitForTimeout(60);
+      seen.push(await P.evaluate(() => [...document.querySelectorAll('.sp-stage [data-p], .sp-stage [data-f], .sp-stage [data-rise], .sp-stage [data-say], .sp-stage [data-cur], .sp-stage [data-w]')]
+        .filter((e) => parseFloat(getComputedStyle(e).opacity) > 0.5).length));
+      if (n === 1 || ms === 3900) await T.shot('splash-step-' + n + '-' + ms);
+    }
+    const total = await P.evaluate(() => document.querySelectorAll('.sp-stage [data-p], .sp-stage [data-f], .sp-stage [data-rise], .sp-stage [data-say], .sp-stage [data-cur], .sp-stage [data-w]').length);
+    ok(seen[0] <= 1 && seen.every((x, i) => !i || x >= seen[i - 1]) && new Set(seen).size >= 4 && seen[5] === total, 'сцена ' + n + ' строится по шагам (' + seen.join(' → ') + ' из ' + total + ')');
+    const st = await P.evaluate(() => {
+      const sp = document.querySelector('#splash'), props = new Set();
+      for (const a of sp.getAnimations({ subtree: true })) if (a.effect && a.effect.getKeyframes) for (const k of a.effect.getKeyframes()) for (const p of Object.keys(k)) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(p)) props.add(p);
+      window.__splash.seek(100);
+      const dots = [...sp.querySelectorAll('.sp-arr path')].filter((p) => parseFloat(getComputedStyle(p).opacity) > 0).length; // до своей секунды стрелки не видно совсем
+      return { props: [...props].sort(), dots };
+    });
+    ok(st.props.every((p) => ['opacity', 'transform', 'strokeDashoffset'].includes(p)), 'сцена ' + n + ': анимируются только transform и opacity (у стрелок — штрих)', st.props.join(', '));
+    ok(st.dots === 0, 'сцена ' + n + ': до начала стрелки скрыты совсем (нет точек)');
+    await T.close();
+  }
+
+  // --- по времени: касание до 5-й секунды не действует, потом закрывает; без касания — сама через 10 с ---
+  let T = await open([393, 852], { doc: demo(10, NOW), splash: true, url: URL0 + '?scene=1', tag: 'заставка время', dpr: 2 }), P = T.page;
+  ok(await on(P), 'при запуске — заставка');
+  await until(P, 1200);
+  await P.touchscreen.tap(196, 400);
+  await P.waitForTimeout(200);
+  ok(await on(P), 'касание на 1-й секунде заставку не закрывает');
+  await until(P, 2600); await T.shot('splash-run-2600');
+  await until(P, 4500);
+  ok(await P.evaluate(() => !window.__splash.can && getComputedStyle(document.querySelector('.sp-hint')).opacity === '0'), 'до 5-й секунды «Коснитесь, чтобы начать» не видно');
+  await P.touchscreen.tap(196, 780);
+  await P.waitForTimeout(150);
+  ok(await on(P), 'касание на 4,5 секунде заставку не закрывает');
+  await until(P, 5900);
+  ok(await P.evaluate(() => window.__splash.can && parseFloat(getComputedStyle(document.querySelector('.sp-hint')).opacity) > 0.9), 'после 5-й секунды появилось «Коснитесь, чтобы начать»');
+  eq(await T.text('.sp-hint'), 'Коснитесь, чтобы начать', 'на сенсорном экране подсказка — «Коснитесь, чтобы начать»');
+  await T.shot('splash-run-hint');
+  await P.touchscreen.tap(196, 400);
+  ok(await P.evaluate(() => !window.__splash.on), 'касание после подсказки сразу открывает приложение');
+  await P.waitForTimeout(650);
+  ok(await P.locator('#splash').count() === 0 && await P.isVisible('#rate-food'), 'заставка ушла, под ней — «Сегодня»');
+  await T.rate('food', 7);
+  eq((await T.day(TODAY)).food, 7, 'после заставки приложение работает');
+  await T.close();
+
+  T = await open([393, 852], { doc: demo(10, NOW), splash: true, tag: 'заставка сама' }); P = T.page;
+  await until(P, 9500);
+  ok(await on(P), 'на 9,5 секунде заставка ещё на экране');
+  await P.waitForFunction(() => !document.querySelector('#splash'), null, { timeout: 4000 }).catch(() => {});
+  const gone = await pnow(P);
+  ok(await P.locator('#splash').count() === 0 && gone > 9900 && gone < 11400, 'без касания заставка закрылась сама через 10 с (' + (gone / 1000).toFixed(1) + ')');
+  await T.close();
+
+  // --- сцена случайная, но не та же, что в прошлый раз; ?scene= — нужная ---
+  T = await open([393, 852], { doc: demo(10, NOW), splash: true, tag: 'заставка сцены' }); P = T.page;
+  const seq = [await P.evaluate(() => window.__splash.scene)];
+  for (let i = 0; i < 14; i++) { await P.reload(); await P.waitForTimeout(60); seq.push(await P.evaluate(() => window.__splash.scene)); }
+  ok(seq.every((x, i) => x >= 1 && x <= 6 && (!i || x !== seq[i - 1])) && new Set(seq).size >= 4, 'сцена каждый раз другая, не та же, что в прошлый раз (' + seq.join(' ') + ')');
+  await P.goto(URL0 + '?scene=4'); await P.waitForTimeout(80);
+  eq(await P.evaluate(() => [window.__splash.scene, window.__splash.names.length]), [4, 6], '?scene=4 — четвёртая сцена из шести');
+  await T.close();
+
+  // --- «уменьшение движения»: сразу последний кадр ---
+  for (const n of [3, 4]) {
+    T = await open([393, 852], { doc: demo(10, NOW), splash: true, reduced: true, url: URL0 + '?scene=' + n, tag: 'заставка без движения' }); P = T.page;
+    const r = await P.evaluate(splashProbe);
+    const rm = await P.evaluate(() => {
+      const sp = document.querySelector('#splash');
+      return { still: sp.classList.contains('still'), run: sp.getAnimations({ subtree: true }).length, mood: sp.querySelector('.bunny').getAttribute('class'), hint: getComputedStyle(sp.querySelector('.sp-hint')).opacity, bar: getComputedStyle(sp.querySelector('.sp-bar i')).transform };
+    });
+    ok(rm.still && rm.run === 0 && !r.bad.filter((b) => !/Коснитесь/.test(b)).length && /still/.test(rm.mood) && new RegExp(n === 3 ? 'happy' : 'sleep').test(rm.mood) && rm.hint === '0',
+      '«уменьшение движения», сцена ' + n + ': сразу последний кадр, без анимаций', JSON.stringify(rm) + ' ' + r.bad.join('; '));
+    await T.shot('splash-reduced-' + n);
+    if (n === 3) {
+      await P.touchscreen.tap(196, 400); await P.waitForTimeout(100);
+      ok(await on(P), '«уменьшение движения»: касание до 5-й секунды не действует');
+      await until(P, 5400);
+      await P.touchscreen.tap(196, 400); await P.waitForTimeout(80);
+      ok(await P.locator('#splash').count() === 0, '«уменьшение движения»: после 5-й секунды касание открывает приложение');
+    }
+    await T.close();
+  }
+
+  // --- заставки нет после самообновления и по ?splash=0 ---
+  T = await open([393, 852], { doc: demo(10, NOW), splash: true, url: URL0 + '?v=2026-01-01%C2%B7aaaaaaaa', tag: 'заставка v' }); P = T.page;
+  ok(await P.locator('#splash').count() === 0 && await P.evaluate(() => !window.__splash.on) && await P.isVisible('#rate-food'), 'после самообновления (?v=) заставки нет');
+  await P.goto(URL0 + '?splash=0'); await P.waitForTimeout(150);
+  ok(await P.locator('#splash').count() === 0, '?splash=0 — без заставки');
+  await T.close();
+
+  // --- приложение ещё грузится: подсказки нет, касание не действует ---
+  T = await open([393, 852], { doc: demo(10, NOW), splash: true, tag: 'заставка загрузка' }); P = T.page;
+  await P.addInitScript(() => { window.__holdSplash = true; });
+  await P.reload();
+  await until(P, 5600);
+  await P.touchscreen.tap(196, 400); await P.waitForTimeout(120);
+  ok(await on(P) && await P.evaluate(() => !window.__splash.can), 'пока приложение не загрузилось, «Коснитесь» нет и касание не действует');
+  await P.evaluate(() => window.__splash.ready());
+  await P.waitForTimeout(300);
+  ok(await P.evaluate(() => window.__splash.can), 'загрузилось — подсказка появилась');
+  await P.touchscreen.tap(196, 400);
+  ok(await P.evaluate(() => !window.__splash.on), 'и касание открывает приложение');
+  await T.close();
+
+  // --- клавиатура: под заставкой клавиши до приложения не доходят, Enter после подсказки открывает ---
+  T = await open([1470, 956], { doc: demo(10, NOW), splash: true, mouse: true, tag: 'заставка клавиши' }); P = T.page;
+  await P.keyboard.press('ArrowLeft'); await P.keyboard.press('Enter');
+  await P.waitForTimeout(150);
+  ok(await on(P) && (await T.shown()) === TODAY, 'клавиши под заставкой день не листают, Enter раньше времени не закрывает');
+  await P.mouse.click(700, 400); await P.waitForTimeout(100);
+  ok(await on(P), 'щелчок мышью до 5-й секунды не закрывает');
+  await until(P, 5400);
+  eq(await T.text('.sp-hint'), 'Нажмите, чтобы начать', 'с мышью подсказка — «Нажмите, чтобы начать»');
+  await P.keyboard.press('Enter');
+  ok(await P.evaluate(() => !window.__splash.on), 'Enter после подсказки открывает приложение');
+  await P.waitForTimeout(600);
+  await P.keyboard.press('ArrowLeft'); await P.waitForTimeout(500);
+  eq(await T.shown(), YDAY, 'после заставки клавиши снова работают');
+  await T.close();
+
+  // --- вопрос после полуночи ждёт, пока заставка уйдёт ---
+  const dn = demo(10, NOW); delete dn.days[TODAY];
+  T = await open([393, 852], { doc: dn, splash: true, now: at('2026-12-21T01:30:00'), tag: 'заставка ночь' }); P = T.page;
+  await P.waitForTimeout(1200);
+  ok(await on(P) && await P.locator('.sheet').count() === 0, 'пока заставка на экране, вопроса «Это за…?» нет');
+  await P.evaluate(() => window.__splash.finish());
+  await P.waitForTimeout(1300);
+  ok(await P.locator('.sheet').count() === 1 && /Это за 20 декабря/.test(await T.text('.sheet')), 'заставка ушла — вопрос после полуночи появился');
+  await T.close();
+
+  // --- поворот экрана во время заставки: сцена подстраивается ---
+  T = await open([428, 926], { doc: demo(10, NOW), splash: true, url: URL0 + '?scene=5', tag: 'заставка поворот' }); P = T.page;
+  await P.evaluate(() => window.__splash.seek(9600));
+  await P.setViewportSize({ width: 926, height: 428 }); await P.waitForTimeout(250);
+  let rr = await P.evaluate(splashProbe);
+  ok(rr.land && !rr.bad.filter((b) => !/Коснитесь/.test(b)).length, 'поворот боком во время заставки: сцена слева, подписи справа, всё на экране', rr.bad.join('; '));
+  await P.setViewportSize({ width: 428, height: 926 }); await P.waitForTimeout(250);
+  rr = await P.evaluate(splashProbe);
+  ok(!rr.land && !rr.bad.filter((b) => !/Коснитесь/.test(b)).length, 'и обратно', rr.bad.join('; '));
+  await T.close();
+}
+
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   URL0 = 'http://127.0.0.1:' + server.address().port + '/';
@@ -959,6 +1220,8 @@ async function updates() {
   await run('view', viewAll);
   put('dev', 1);
   await run('scenes', scenarios);
+  await run('splash', splash);
+  put('dev', 1);
   await run('upd', updates);
   const uniq = [...new Set(allErrs)];
   ok(uniq.length === 0, 'нет ошибок в консоли', uniq.slice(0, 6).join(' || '));

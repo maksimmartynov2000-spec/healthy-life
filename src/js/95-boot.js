@@ -1,13 +1,15 @@
 // Запуск: первый экран, смена дня, служебный файл (работа без интернета), самообновление.
 render();
 if (started()) keepStorage();
-setTimeout(nightAsk, 450);
+// приложение нарисовано — заставка может показать «Коснитесь, чтобы начать»; вопрос после полуночи — когда она уйдёт
+if (!window.__holdSplash) Splash.ready(); // __holdSplash — для проверок: «приложение ещё грузится»
+Splash.after(() => setTimeout(nightAsk, 450));
 
 // ---------- смена дня ----------
 let lastDay = todayStr(); // какой день был, когда экран рисовали
 function wake() {
   if (todayStr() !== lastDay) { lastDay = todayStr(); if (!SHEETS.length && started()) { noteFlush(); render(); } }
-  nightAsk();
+  if (!Splash.on) nightAsk();
 }
 setInterval(() => { if (document.visibilityState === 'visible') wake(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
@@ -23,6 +25,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !wind
 // При открытии, при возврате в приложение и раз в 10 минут скачиваем начало свежего index.html (несколько КБ)
 // и сравниваем метки. Нашлась новая сборка: человек ничем не занят — перезагружаемся сразу,
 // занят (открыто окно, курсор в поле, только что касался экрана) — показываем плашку «Обновить».
+// Пока на экране заставка, обновление ждёт; после перезагрузки с ?v= заставки нет (src/page.html).
 const BUILD = (document.querySelector('meta[name="app-build"]') || {}).content || '';
 const UPD_ON = !!BUILD && BUILD !== 'dev' && /^https?:$/.test(location.protocol);
 let updNew = null, updVer = '', updAt = 0, updBusy = false, updGoing = false;
@@ -68,6 +71,7 @@ async function updCheck(force) {
 }
 function updTick() {
   if (!updNew || updGoing) return;
+  if (Splash.on) { Splash.after(updTick); return; } // пока на экране заставка, обновление ждёт
   const tried = updGet();
   // защита от петли: если уже дважды за 10 минут пытались обновиться до этой сборки — только плашка
   const looping = tried && tried.to === updNew && tried.n >= 2 && Date.now() - tried.at < 600000;
