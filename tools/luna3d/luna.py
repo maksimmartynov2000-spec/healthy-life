@@ -183,13 +183,8 @@ def zzz():
         zs.append(t)
     return zs
 
-EYES, HIS = [], []
-if MOOD == 'idle':
-    EYES, HIS, MOUTH = face_idle()
-    if ANIM == 'sleep':
-        SLEEP_FACE = face_sleep(); ZS = zzz()
-elif MOOD == 'joy':
-    face_joy()
+def stars():
+    out = []
     import bmesh
     for (sx, sy, k) in (() if os.environ.get('NOSTARS') else ((103, 38, 1.0), (15, 50, 0.8), (108, 78, 0.6), (12, 84, 0.55))):
         me = bpy.data.meshes.new('star'); bm = bmesh.new()
@@ -202,6 +197,21 @@ elif MOOD == 'joy':
         st = bpy.data.objects.new('star', me); scene.collection.objects.link(st)
         st.location = (fx(sx) * 1.15, -0.6, fz(sy) + 0.3); me.materials.append(M_STAR)
         bv = st.modifiers.new('bv', 'BEVEL'); bv.width = 0.02; bv.segments = 3
+        out.append(st)
+    return out
+
+EYES, HIS = [], []
+JOY, STARS = [], []
+if MOOD == 'idle':
+    EYES, HIS, MOUTH = face_idle()
+    if ANIM in ('hop', 'hug'):
+        # для заставки: сначала обычное лицо, потом радостное (и звёздочки в прыжке)
+        JOY = face_joy()
+        if ANIM == 'hop': STARS = stars()
+    if ANIM == 'sleep':
+        SLEEP_FACE = face_sleep(); ZS = zzz()
+elif MOOD == 'joy':
+    face_joy(); stars()
 else:
     face_sleep(); zzz()
 
@@ -211,8 +221,8 @@ if ANIM:
     for o in list(scene.collection.objects):
         if o is not rig and o.type in ('MESH', 'CURVE', 'FONT', 'EMPTY') and o.parent is None:
             o.parent = rig
-    def body(f, z=0.0, sx=1.0, sz=1.0, nod=0.0):
-        rig.location = (0, 0, z); rig.scale = (sx, sx, sz); rig.rotation_euler = (math.radians(nod), 0, 0)
+    def body(f, z=0.0, sx=1.0, sz=1.0, nod=0.0, roll=0.0):
+        rig.location = (0, 0, z); rig.scale = (sx, sx, sz); rig.rotation_euler = (math.radians(nod), math.radians(roll), 0)
         for p in ('location', 'scale', 'rotation_euler'): rig.keyframe_insert(p, frame=f)
     def ears(f, dt=0.0, db=0.0):
         # dt — насколько уши разошлись в стороны, db — насколько откинулись назад (градусы)
@@ -224,7 +234,7 @@ if ANIM:
             if s == side:
                 pv.rotation_euler = (-math.radians(fwd), -math.radians(up) * s, 0)
                 pv.keyframe_insert('rotation_euler', frame=f)
-                k = 1.0 + 0.22 * min(up, 90) / 90; pv.scale = (k, k, k); pv.keyframe_insert('scale', frame=f)
+                k = 1.0 + 0.22 * min(max(up, 0), 90) / 90; pv.scale = (k, k, k); pv.keyframe_insert('scale', frame=f)
     def eyes(f, k):
         for o in EYES:
             z = EYE_Z[o.name]; o.scale[2] = z * k; o.keyframe_insert('scale', frame=f)
@@ -272,9 +282,49 @@ if ANIM:
             ears(f, 9 if i % 2 == 0 else 0, 0)
         ears(48); ears(END + 1)
         body(13, 0, 1.0, 1.0, 0); body(29, 0.05, 1.0, 1.01, 0); body(45, 0, 1.0, 1.0, 0)
+    elif ANIM == 'hop':
+        # заставка «Неделя»: стоит, моргает; на кадре 13 — радостное лицо и звёздочки, прыжок с ушами; стоит радостная
+        END = 50
+        show(JOY, 1, False); show(JOY, 12, False); show(JOY, 13, True)
+        show(EYES + HIS + [MOUTH], 12, True); show(EYES + HIS + [MOUTH], 13, False)
+        for st in STARS:
+            s0 = tuple(st.scale)
+            st.scale = (0, 0, 0); st.keyframe_insert('scale', frame=1); st.keyframe_insert('scale', frame=13)
+            st.scale = tuple(x * 1.2 for x in s0); st.keyframe_insert('scale', frame=18)
+            st.scale = s0; st.keyframe_insert('scale', frame=22)
+        blink(4)
+        body(1); body(12)
+        body(17, 0, 1.08, 0.88)
+        body(22, 0.75, 0.96, 1.07)
+        body(27, 1.0, 1.0, 1.0)
+        body(32, 0.0, 1.0, 1.04)
+        body(35, 0.0, 1.09, 0.89)
+        body(39, 0.0, 0.98, 1.02)
+        body(43); body(END + 1)
+        ears(1); ears(14)
+        ears(17, -4, -6); ears(21, 14, 24); ears(26, 6, 8); ears(30, -8, -10)
+        ears(34, 22, 6); ears(38, -6, -3); ears(42, 3, 1); ears(46); ears(END + 1)
+    elif ANIM == 'hug':
+        # заставка «Один день не решает»: стоит, моргает; на кадре 13 — радостное лицо, обнимает лапками, уши в стороны, покачивается
+        END = 50
+        show(JOY, 1, False); show(JOY, 12, False); show(JOY, 13, True)
+        show(EYES + HIS + [MOUTH], 12, True); show(EYES + HIS + [MOUTH], 13, False)
+        blink(4)
+        HUG = (float(os.environ.get('HUG_UP', '-70')), float(os.environ.get('HUG_FWD', '70')))
+        for s_ in (-1, 1):
+            arm(1, s_); arm(12, s_)
+            arm(19, s_, HUG[0] - 6, HUG[1] + 8)
+            arm(24, s_, *HUG); arm(END + 1, s_, *HUG)
+        ears(1); ears(12); ears(19, 26, 6); ears(24, 20, 4); ears(END + 1, 20, 4)
+        body(1); body(12)
+        body(19, 0, 1.05, 0.95)
+        body(24, 0, 1.0, 1.0, 0, 4)
+        body(32, 0, 1.0, 1.0, 0, -3)
+        body(40, 0, 1.0, 1.0, 0, 1.5)
+        body(46); body(END + 1)
     elif ANIM == 'sleep':
         # смотрит, моргает медленнее, глаза слипаются, кивает, засыпает: уши опускаются, «z z Z»
-        END = 96
+        END = int(os.environ.get('END', '96'))
         show(SLEEP_FACE + ZS, 1, False)
         body(1); body(12)
         blink(8)
@@ -339,5 +389,8 @@ if SAVE:
     bpy.ops.wm.save_as_mainfile(filepath=SAVE)
 if '--usdz' in sys.argv:
     bpy.ops.wm.usd_export(filepath=OUT.replace('.png', '.usdz'))
+if ANIM and os.environ.get('FRAMES'):  # пробный просмотр: FRAMES=1-50 STEP=6
+    scene.frame_start, scene.frame_end = map(int, os.environ['FRAMES'].split('-'))
+    scene.frame_step = int(os.environ.get('STEP', '1'))
 bpy.ops.render.render(animation=bool(ANIM), write_still=not ANIM)
 print('OK', OUT)

@@ -1,5 +1,7 @@
 # Кадры 3D-Луни из Blender → сетка кадров WebP для приложения (src/js/22-luna3d.js, таблица L3D).
-#   python3 tools/luna3d/sprite.py <папка кадров> <выход.webp> <ширина кадра> [--strip=.work/x.png]
+#   python3 tools/luna3d/sprite.py <папка кадров> <выход.webp> <ширина кадра> [--strip=.work/x.png] [--once]
+# --once — для заставки: анимация идёт один раз и замирает на последнем кадре; кадры в начале не отрезаются
+#   (по их номерам заставка знает, когда моргнуть и когда действовать), первый и последний кадры не сравниваются.
 # Кадры — f_0001.png… с прозрачным фоном, без пола (luna.py с NOFLOOR=1, см. README в этой папке).
 # Что делает:
 #   • отрезает одинаковые кадры в начале и в конце — остаётся по одному «спокойному» кадру; первый кадр сетки —
@@ -13,6 +15,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 src, out, FW = sys.argv[1], sys.argv[2], int(sys.argv[3])
 strip = next((a.split('=', 1)[1] for a in sys.argv[4:] if a.startswith('--strip=')), None)
+ONCE = '--once' in sys.argv[4:]
 files = sorted(glob.glob(os.path.join(src, 'f_*.png')))
 fr = [Image.open(f).convert('RGBA') for f in files]
 assert fr, 'нет кадров в ' + src
@@ -25,11 +28,11 @@ def diff(a, b):
 
 # одинаковые кадры в начале и в конце
 i0 = 0
-while i0 + 1 < len(fr) and diff(fr[i0 + 1], fr[0]) < 0.6: i0 += 1
+while not ONCE and i0 + 1 < len(fr) and diff(fr[i0 + 1], fr[0]) < 0.6: i0 += 1
 i1 = len(fr) - 1
 while i1 - 1 > i0 and diff(fr[i1 - 1], fr[-1]) < 0.6: i1 -= 1
 fr = fr[i0:i1 + 1]
-assert diff(fr[0], fr[-1]) < 2.5, 'первый и последний кадры не совпадают — повтор будет дёргаться'
+assert ONCE or diff(fr[0], fr[-1]) < 2.5, 'первый и последний кадры не совпадают — повтор будет дёргаться'
 
 # поле: общее для всех кадров
 alpha = lambda im: im.getchannel('A').point(lambda v: 255 if v > 8 else 0)
@@ -69,6 +72,9 @@ for i in range(c * r):
 sheet.save(out, 'WEBP', quality=70, alpha_quality=70, method=6)
 print('%s: c: %d, r: %d, n: %d, w: %d, h: %d — %d КБ, кадров отрезано: %d в начале, %d в конце'
       % (out, c, r, n, FW, FH, os.path.getsize(out) // 1024, i0, len(files) - 1 - (i0 + n - 1)))
+
+# где Луня в покое внутри кадра (доли кадра) — чтобы поставить её на место плоской того же размера
+print('  Луня в первом кадре: x %.3f…%.3f, y %.3f…%.3f' % ((rest[0] - L) / W, (rest[2] - L) / W, (rest[1] - T) / H, (rest[3] - T) / H))
 
 if strip:
     show = [cells[i] for i in range(0, n, max(1, n // 10))][:10]

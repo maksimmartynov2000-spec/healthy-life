@@ -27,8 +27,10 @@ const Splash = (() => {
   // плашка: середина в точке (cx, cy)
   const chip = (cx, cy, t, html, cls) => '<div class="sp-at" style="' + xy(cx, cy) + '"><div class="sp-chip' + (cls ? ' ' + cls : '') + '"' + at(t) + '>' + html + '</div></div>';
   const emo = (e, name) => '<span class="emo">' + e + '</span>' + name;
-  const bunny = (x, y, w, t, moods) => '<div class="sp-bun" style="' + xy(x, y) + ';width:' + u(w) + ';height:' + u(w * 1.1) + '"' + at(t)
-    + ' data-moods="' + moods + '">' + bunnySvg('idle') + '</div>';
+  // Луня: 3D-кадры kind (22-luna3d.js) поверх плоской; плоская — пока кадры грузятся или если не загрузились.
+  // Без движения стоит последний кадр (базовый вид сцены — последний кадр)
+  const bunny = (x, y, w, t, moods, kind) => '<div class="sp-bun" style="' + xy(x, y) + ';width:' + u(w) + ';height:' + u(w * 1.1) + '"' + at(t)
+    + ' data-moods="' + moods + '">' + l3dHtml(kind, 'idle', L3D[kind].n - 1) + '</div>';
   const gem = (name, cx, cy, s, t, color) => '<div class="sp-gem" style="' + xy(cx - s / 2, cy - s / 2) + ';width:' + u(s) + ';height:' + u(s) + ';color:' + color + '"' + at(t) + '>'
     + '<svg viewBox="0 0 24 24">' + (name === 'star' ? '<path d="M12 2.500l2.300 7.200 7.200 2.300-7.200 2.300L12 21.500l-2.300-7.200L2.500 12l7.200-2.300z"/>' : '<path d="M12 20.500s-8-4.900-8-10.900A4.600 4.600 0 0 1 12 6.800a4.600 4.600 0 0 1 8 2.800c0 6-8 10.900-8 10.900z"/>') + '</svg></div>';
   // стрелка: плавная дуга от (x1, y1) к (x2, y2), bend — насколько выгнута; сплошная, наконечник — по касательной
@@ -77,16 +79,20 @@ const Splash = (() => {
       name: 'Неделя',
       html: () => WD.map((w, i) => '<div class="sp-wd" style="' + xy(WX(i) - 16, 34) + '" data-f="' + (0.3 + i * 0.06) + '">' + w + '</div>').join('')
         + week(74, 0.3, [[8, 6], [7, 0], [9, 8], [6, 5], [8, 7], [9, 0], [10, 9]], 1.0, 0.5, 0.22)
-        + bunny(94, 114, 112, 0.5, '4.7:happy')
+        + bunny(94, 114, 112, 0.5, '4.7:happy', 'hop')
         + gem('star', 150, 14, 22, 4.8, '#FFE08A'),
+      // стоит, моргает, после седьмого кружка — радуется и прыгает (уши отстают), звёздочки
+      l3d: (a) => [[0, 0]].concat(l3dRun(2.3, a.blink[0], a.blink[1]), l3dRun(4.7, a.act, a.n - 1)),
     },
     { // 4. День отдыха: луна, Луня спит, правая половинка — сиреневая
       name: 'День отдыха',
       html: () => '<div class="sp-moon" style="' + xy(34, 18) + '" data-rise="0.6">' + icon('moon') + '</div>'
-        + bunny(12, 108, 120, 0.3, '2.5:sleep')
+        + bunny(12, 108, 120, 0.3, '2.5:sleep', 'sleep')
         + day(222, 118, 88, 0.5, [C[9], 3.3], [REST, 5.4])
         + chip(222, 218, 4.1, icon('moon') + 'День отдыха', 'rest')
         + arrows([arrow(246, 197, 244, 168, 0, REST, 4.7, 0.6)]),
+      // моргает, глаза слипаются, клюёт носом — к 2,5 с засыпает: уши опускаются, «z z Z»
+      l3d: (a) => [[0, 0]].concat(l3dRun(2.5 - a.act / L3D_FPS, 0, a.n - 1)),
     },
     { // 5. Что влияло: факторы — стрелками к кружку дня, потом он закрашивается
       name: 'Что влияло',
@@ -100,8 +106,10 @@ const Splash = (() => {
       name: 'Один день не решает',
       html: () => week(52, 0.3, [[8, 7], [9, 8], [8, 0], [2, 1], [9, 8], [8, 9], [9, 10]], 0.9, 0.3, 0.1)
         + gem('heart', 150, 17, 22, 3.4, '#FF9EC4')
-        + bunny(8, 106, 112, 0.5, '3.5:love')
+        + bunny(8, 106, 112, 0.5, '3.5:love', 'hug')
         + '<div class="sp-say" style="' + xy(128, 140) + '" data-say="4.3">Один день<br>ничего не решает</div>',
+      // стоит, моргает; к коралловому кружку — улыбается и обнимает лапками, уши в стороны, покачивается
+      l3d: (a) => [[0, 0]].concat(l3dRun(1.9, a.blink[0], a.blink[1]), l3dRun(3.5, a.act, a.n - 1)),
     },
   ];
 
@@ -171,7 +179,7 @@ const Splash = (() => {
   }
 
   // ---------- запуск и конец ----------
-  let done = off, ready = false, can = false, after = [], scene = 0;
+  let done = off, ready = false, can = false, after = [], scene = 0, seekAt = null;
   const t0 = Date.now();
   function finish() {
     if (done) return;
@@ -213,6 +221,18 @@ const Splash = (() => {
     $('.sp-stage', el).innerHTML = SCENES[scene - 1].html();
     layout();
     animate($('.sp-stage', el));
+    // 3D-Луня: когда кадры загрузились — по расписанию сцены, на тех же часах, что и вся сцена
+    const b3 = $('.sp-bun .l3d', el);
+    if (b3) {
+      l3dMount(b3).then((e) => {
+        const im = e && $('img', e);
+        if (!im || done || still || typeof im.animate !== 'function') return;
+        const an = l3dAnim(e, SCENES[scene - 1].l3d(L3D[e.dataset.l3d]), MS / 1000, 'both');
+        an.currentTime = Math.min(MS, Date.now() - t0);
+        if (seekAt != null) { an.pause(); an.currentTime = seekAt; }
+        anims.push(an);
+      });
+    }
     window.addEventListener('resize', layout);
     el.addEventListener('click', () => { if (can) finish(); });
     document.addEventListener('keydown', onKey, true);
@@ -228,6 +248,7 @@ const Splash = (() => {
     finish,
     // для проверок: остановить сцену на нужной миллисекунде
     seek(ms) {
+      seekAt = ms;
       for (const t of moodTimers) clearTimeout(t);
       for (const m of moods) m.svg.setAttribute('class', 'bunny ' + (m.t <= ms ? m.mood : 'idle'));
       for (const a of el.getAnimations({ subtree: true })) { try { a.pause(); a.currentTime = ms; } catch (e) { /* уже кончилась */ } }
