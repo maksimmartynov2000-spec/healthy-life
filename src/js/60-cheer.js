@@ -81,6 +81,7 @@ const Cheer = (() => {
     const el = $('.mile');
     clearTimeout(mileTm);
     if (!el) return;
+    l3dStop($('.l3d', el));
     el.classList.remove('on');
     setTimeout(() => el.remove(), REDUCED() ? 0 : 280);
   }
@@ -93,12 +94,14 @@ const Cheer = (() => {
     el.className = 'mile';
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
-    el.innerHTML = '<div class="mile-bg" data-a="mile-ok"></div><div class="mile-card"><div class="mile-pet">' + bunnySvg('cheer') + '</div>'
+    el.innerHTML = '<div class="mile-bg" data-a="mile-ok"></div><div class="mile-card"><div class="mile-pet">' + l3dHtml('jump', 'cheer') + '</div>'
       + '<h2>' + esc(nbText(title)) + '</h2><p>' + esc(nbText(t[1])) + '</p><button type="button" class="btn pri wide" data-a="mile-ok">Ура!</button></div>';
     document.body.appendChild(el);
     el.offsetWidth;
     el.classList.add('on');
     hideIsland();
+    // 3D-Луня прыгает, пока окно открыто (не загрузилась — прыгает плоская)
+    l3dMount($('.l3d', el)).then((pe) => { if (pe) setTimeout(() => { if (pe.isConnected) l3dPlay(pe, 0); }, 250); });
     setTimeout(() => { const pet = $('.mile-pet', el); if (pet) { const [x, y] = centerOf(pet); burst(x, y, 'confetti', 44); } }, 180);
     mileTm = setTimeout(closeMile, 9000);
   }
@@ -110,6 +113,7 @@ const Cheer = (() => {
     seen.push(key);
     while (seen.length > 60) seen.shift();
     store.set('miles', seen);
+    l3dLoad('jump'); // пока ждём окно — кадры уже грузятся
     setTimeout(() => mileShow(m), REDUCED() ? 200 : 900);
     return true;
   }

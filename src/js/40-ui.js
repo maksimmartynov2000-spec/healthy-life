@@ -13,6 +13,7 @@ function render() {
     tabs.hidden = true;
     document.body.dataset.tab = 'intro';
     app.innerHTML = nb(SCREENS.intro());
+    introMounted();
     return;
   }
   if (!SCREENS[TAB] || TAB === 'intro') TAB = 'today';

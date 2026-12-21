@@ -2,10 +2,17 @@
 const VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '';
 
 // ---------- первый экран ----------
-SCREENS.intro = () => '<div class="intro"><div class="intro-pet">' + bunnySvg('joy') + '</div>'
+SCREENS.intro = () => '<div class="intro"><div class="intro-pet" data-a="intro-pet">' + l3dHtml('wave', 'joy') + '</div>'
   + '<h1>Привет! Я ' + esc(DOC.pet.name) + '</h1>'
   + '<p class="lead">Давай отмечать питание и спорт вместе — по-честному и без упрёков. Каждый день — две оценки и то, что на него повлияло.</p>'
   + '<button type="button" class="btn pri wide" data-a="start">Начать</button></div>';
+// Луня машет лапкой, когда приветствие стало видно (после заставки); касание — помашет ещё раз
+function introMounted() {
+  l3dMount($('.intro .l3d')).then((el) => {
+    if (el) Splash.after(() => setTimeout(() => { if (el.isConnected && !el._an) l3dPlay(el, 1); }, 450));
+  });
+}
+ACT['intro-pet'] = () => { const el = $('.intro .l3d'); if (el && !el._an) l3dPlay(el, 1); };
 ACT.start = () => {
   store.set('started', 1);
   keepStorage();
