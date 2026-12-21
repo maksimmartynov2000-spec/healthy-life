@@ -9,7 +9,8 @@
 //   «уменьшение движения», клавиатура и мышь, самообновление, работа без интернета, скорость на 1500 днях.
 // Заставка: шесть сцен на всех экранах (последний кадр), ход по шагам, касание с 5-й секунды, сама через 10 с,
 //   не та же сцена подряд, «уменьшение движения», нет после самообновления.
-// 3D-Луня (luna3d): кадры совпадают с таблицей, лента шагает ровно на кадр, машет и прыгает, без файла — плоская.
+// 3D-Луня (luna3d): кадры совпадают с таблицей, лента шагает ровно на кадр, машет и прыгает, в заставке — кадры
+//   по расписанию сцены, без файла — плоская.
 // Копия в облаке (cloud): GitHub подменён хранилищем в памяти — ключ, первая копия, раз в неделю, сбои, восстановление.
 //   Без подмены любой запрос к GitHub — ошибка проверки: без ключа приложение в сеть не ходит.
 // Скриншоты — в .work/check/ (в git не попадают): посмотреть их глазами.
@@ -28,7 +29,7 @@ const SITE = path.join(ROOT, '.work', 'site');
 fs.rmSync(SITE, { recursive: true, force: true });
 fs.mkdirSync(SITE, { recursive: true });
 const SRC = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-for (const f of ['sw.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'luna-jump.webp', 'luna-wave.webp']) fs.copyFileSync(path.join(ROOT, f), path.join(SITE, f));
+for (const f of ['sw.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'luna-jump.webp', 'luna-wave.webp', 'luna-hop.webp', 'luna-sleep.webp', 'luna-hug.webp']) fs.copyFileSync(path.join(ROOT, f), path.join(SITE, f));
 // копия сайта: в ней меняем метку и номер версии, чтобы изобразить «вышла новая версия»
 const put = (build, ver) => fs.writeFileSync(path.join(SITE, 'index.html'),
   SRC.replace(/(name="app-build" content=")[^"]*/, '$1' + build).replace(/(name="app-version" content=")[^"]*/, '$1' + (ver || 1)));
@@ -218,7 +219,7 @@ function layoutProbe(opt) {
   const small = W < 375;
   for (const el of root.querySelectorAll('*')) {
     if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
-    if (el.closest('.l3d-r')) continue; // лента кадров 3D-Луни: видно только окно .l3d-box, остальное обрезано
+    if (el.closest('.l3d-box img')) continue; // сетка кадров 3D-Луни: видно только окно .l3d-box, остальное обрезано
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || off(el)) continue;
     if (!sheet && el.closest('#sheets, .mile')) continue;
@@ -1044,6 +1045,7 @@ function splashProbe() {
     const r = R(el);
     if (!r.width || !r.height || el.closest('.sp-touch') || el.matches('.sp-touch')) continue;
     if (getComputedStyle(el).opacity === '0' && el.closest('.bunny')) continue; // запасные лица зайчика
+    if (el.matches('.l3d-box img')) continue; // сетка кадров 3D-Луни: видно только окно .l3d-box
     if (r.left < -0.5 || r.top < -0.5 || r.right > W + 0.5 || r.bottom > H + 0.5) bad.push('за краем: ' + name(el));
   }
   // 2. текст не мельче 12 px и не обрезан, название и подпись — в одну строку
@@ -1540,29 +1542,29 @@ async function luna3d() {
     eq([f.nw, f.nh], [f.a.c * f.a.w, f.a.r * f.a.h], 'кадры «' + f.k + '»: размер файла совпадает с сеткой в L3D');
     ok(f.a.n > (f.a.r - 1) * f.a.c && f.a.n <= f.a.c * f.a.r, 'кадры «' + f.k + '»: число кадров помещается в сетку', JSON.stringify(f.a));
   }
-  ok(fs.statSync(path.join(ROOT, 'luna-jump.webp')).size + fs.statSync(path.join(ROOT, 'luna-wave.webp')).size < 700 * 1024, 'оба файла кадров вместе меньше 700 КБ');
+  for (const f of ['luna-jump.webp', 'luna-wave.webp', 'luna-hop.webp', 'luna-sleep.webp', 'luna-hug.webp']) ok(fs.statSync(path.join(ROOT, f)).size < 400 * 1024, f + ': меньше 400 КБ (заставка грузит один такой файл)');
   // приветствие: 3D-Луня видна вместо плоской и машет один раз
   await P.waitForSelector('.intro .l3d.on', { timeout: 3000 }).catch(() => {});
   ok(await P.isVisible('.intro .l3d.on .l3d-box'), 'приветствие: видна 3D-Луня');
   await P.waitForTimeout(700);
-  const run = () => P.evaluate(() => document.querySelector('.intro .l3d img').getAnimations().length + document.querySelector('.intro .l3d-r').getAnimations().length);
-  eq(await run(), 2, 'приветствие: Луня машет лапкой (обе ленты кадров едут)');
+  const run = () => P.evaluate(() => document.querySelector('.intro .l3d img').getAnimations().length);
+  eq(await run(), 1, 'приветствие: Луня машет лапкой');
   await look(T, 'l3d-intro', { wait: 0 });
   // шаг ленты — ровно один кадр: на любой секунде видно окно ровно в один кадр сетки
   const frames = await P.evaluate(() => {
     const el = document.querySelector('.intro .l3d'), a = L3D.wave, box = el.querySelector('.l3d-box').getBoundingClientRect();
-    const im = el.querySelector('img'), r = el.querySelector('.l3d-r');
+    const im = el.querySelector('img');
     l3dPlay(el, 1);
-    const [ar, ai] = [r.getAnimations()[0], im.getAnimations()[0]];
-    ar.pause(); ai.pause();
+    const ai = im.getAnimations()[0];
+    ai.pause();
     const got = [];
     for (const k of [0, 1, a.c - 1, a.c, a.c + 2, a.n - 1]) {
       const t = (k + 0.5) * 1000 / L3D_FPS;
-      ar.currentTime = t; ai.currentTime = t;
+      ai.currentTime = t;
       const bi = im.getBoundingClientRect();
       got.push([Math.round((box.left - bi.left) / box.width * 1000) / 1000, Math.round((box.top - bi.top) / box.height * 1000) / 1000]);
     }
-    ar.play(); ai.play();
+    ai.play();
     return { got, want: [0, 1, a.c - 1, a.c, a.c + 2, a.n - 1].map((k) => [k % a.c, Math.floor(k / a.c)]) };
   });
   eq(frames.got, frames.want, 'лента кадров шагает ровно на кадр: столбец и строка сетки по времени');
@@ -1570,7 +1572,7 @@ async function luna3d() {
   eq(await run(), 0, 'помахала один раз и встала на первый кадр');
   await P.tap('.intro-pet');
   await P.waitForTimeout(150);
-  eq(await run(), 2, 'касание Луни — машет ещё раз');
+  eq(await run(), 1, 'касание Луни — машет ещё раз');
   await T.tap('[data-a="start"]');
   ok(await P.isVisible('#rate-food'), 'после «Начать» — «Сегодня», как раньше');
   // окно круглой серии: прыгает, пока окно открыто, с паузами
@@ -1588,6 +1590,36 @@ async function luna3d() {
   await P.evaluate(() => Cheer.closeMile());
   await P.waitForTimeout(400);
   eq(await P.evaluate(() => document.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.closest && !a.effect.target.isConnected).length), 0, 'окно закрылось — кадры остановлены');
+  await T.close();
+
+  // заставка: в сценах «Неделя», «День отдыха», «Один день не решает» — 3D-Луня, кадр по расписанию сцены
+  const frameAt = (P, ms) => P.evaluate((ms) => {
+    window.__splash.seek(ms);
+    const el = document.querySelector('.sp-bun .l3d'), a = L3D[el.dataset.l3d];
+    const b = el.querySelector('.l3d-box').getBoundingClientRect(), i = el.querySelector('img').getBoundingClientRect();
+    return Math.round((b.top - i.top) / b.height) * a.c + Math.round((b.left - i.left) / b.width);
+  }, ms);
+  for (const [n, kind, want] of [
+    [3, 'hop', (a) => [[1000, 0], [2300 + 2500 / 24 + 5, a.blink[0] + 2], [4000, a.blink[1]], [4700 + 10, a.act], [9600, a.n - 1]]],
+    [4, 'sleep', (a) => [[200, 0], [2500 + 10, a.act], [9600, a.n - 1]]],
+    [6, 'hug', (a) => [[1000, 0], [1900 + 2500 / 24 + 5, a.blink[0] + 2], [3000, a.blink[1]], [3500 + 10, a.act], [9600, a.n - 1]]],
+  ]) {
+    T = await open([393, 852], { doc: demo(10, NOW), splash: true, dpr: 2, url: URL0 + '?scene=' + n, tag: '3D заставка ' + n }); P = T.page;
+    await P.waitForSelector('.sp-bun .l3d.on', { timeout: 3000 }).catch(() => {});
+    await P.waitForTimeout(300);
+    const a = await P.evaluate((k) => L3D[k], kind);
+    ok(await P.isVisible('.sp-bun .l3d.on .l3d-box') && await P.evaluate((k) => document.querySelector('.sp-bun .l3d').dataset.l3d === k, kind), 'заставка, сцена ' + n + ': 3D-Луня «' + kind + '»');
+    const got = [], exp = want(a);
+    for (const [ms] of exp) got.push(await frameAt(P, ms));
+    eq(got, exp.map((x) => x[1]), 'заставка, сцена ' + n + ': кадры по расписанию (' + exp.map((x) => x[0] + ' мс').join(', ') + ')');
+    ok(await P.evaluate(() => { const s = document.querySelector('.sp-bun').getBoundingClientRect(), b = document.querySelector('.sp-bun .l3d-box').getBoundingClientRect(); return Math.abs(b.bottom - s.bottom) < 2 && b.top >= 0 && b.left >= 0 && b.right <= innerWidth; }), 'заставка, сцена ' + n + ': ноги на месте плоской, вся на экране');
+    await T.shot('l3d-splash-' + n);
+    await T.close();
+  }
+  T = await open([393, 852], { doc: demo(10, NOW), splash: true, reduced: true, url: URL0 + '?scene=4', tag: '3D заставка без движения' }); P = T.page;
+  await P.waitForSelector('.sp-bun .l3d.on', { timeout: 3000 }).catch(() => {});
+  await P.waitForTimeout(300);
+  ok(await P.evaluate(() => { const el = document.querySelector('.sp-bun .l3d'), a = L3D.sleep, b = el.querySelector('.l3d-box').getBoundingClientRect(), i = el.querySelector('img').getBoundingClientRect(); return el.querySelector('img').getAnimations().length === 0 && Math.round((b.top - i.top) / b.height) * a.c + Math.round((b.left - i.left) / b.width) === a.n - 1; }), 'заставка без движения: 3D-Луня сразу на последнем кадре (спит)');
   await T.close();
 
   // файл кадров не загрузился — плоская Луня, как раньше, без ошибок
