@@ -1678,7 +1678,8 @@ async function zef() {
   await T.tap('h1.dh'); await P.waitForTimeout(150);
   ok((await S(P)).raf, 'тронули — ожила');
   // окно серии: переезжает туда и возвращается
-  await P.evaluate(() => Cheer.mileShow({ kind: 'log', n: 30 })); await P.waitForTimeout(500);
+  await P.evaluate(() => Cheer.mileShow({ kind: 'log', n: 30 }));
+  await P.waitForFunction(() => Zef.act === 'axel', null, { timeout: 3000 }).catch(() => {}); // здесь 3D рисует процессор: ждём сам прыжок, а не полсекунды
   ok(await live(P) && await home(P, '.mile-card') && (await S(P)).act === 'axel', 'окно серии: Мелли там и прыгает', (await S(P)).act);
   await P.waitForTimeout(700); await T.shot('zef-mile');
   await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(700);

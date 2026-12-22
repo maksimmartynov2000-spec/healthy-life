@@ -65,34 +65,36 @@ const Zef = (() => {
       return [kx + Math.cos(a) * Math.sin(th) * 0.076, ky + Math.sin(a) * 0.092, kz + Math.cos(a) * Math.cos(th) * 0.064];
     }, 1, m);
     for (let k = m.v.length - 19 * 13 * 9; k < m.v.length; k += 9) m.v[k + 6] += 2;
+    const i0 = m.i.length;
     // юбочка: пышный верх с опушкой и светлая оборка под ним; складки глубже к краю
-    const skirt = (y0, y1, r0, w, n, amp, sh, layer) => grid(112, 9, (u, v) => {
+    const skirt = (y0, y1, r0, w, n, amp, sh, layer) => grid(n * 6, 5, (u, v) => {
       const th = u * TAU, k = Math.pow(v, 0.8), f = amp * v * Math.cos(th * n + sh), rr = r0 + w * k + f;
       return [Math.sin(-th) * rr, y0 + (y1 - y0) * v + f * 0.35, Math.cos(-th) * rr];
     }, 6 + layer, m);
-    skirt(WAIST - 0.02, HEM - 0.052, BR - 0.02, SKIRT - 0.018, 18, 0.016, 1.6, 0.25);
+    skirt(WAIST - 0.02, HEM - 0.052, BR - 0.02, SKIRT - 0.018, 15, 0.016, 1.6, 0.25);
     skirt(WAIST, HEM, BR - 0.012, SKIRT, 12, 0.017, 0, 0);
-    grid(112, 10, (u, v) => { // опушка по краю
-      const th = u * TAU, ph = v * TAU, k = 1 + 0.16 * Math.sin(th * 34) , f = 0.017 * Math.cos(th * 12), rr = BR - 0.012 + SKIRT + f + Math.cos(ph) * 0.021 * k;
+    grid(96, 6, (u, v) => { // опушка по краю
+      const th = u * TAU, ph = v * TAU, k = 1 + 0.16 * Math.sin(th * 32) , f = 0.017 * Math.cos(th * 12), rr = BR - 0.012 + SKIRT + f + Math.cos(ph) * 0.021 * k;
       return [Math.sin(th) * rr, HEM + f * 0.35 + Math.sin(ph) * 0.021 * k, Math.cos(th) * rr];
     }, 6.4, m);
-    grid(64, 8, (u, v) => { // пояс
+    grid(40, 6, (u, v) => { // пояс
       const th = u * TAU, ph = v * TAU, rr = BR - 0.012 + Math.cos(ph) * 0.017;
       return [Math.sin(th) * rr, WAIST + Math.sin(ph) * 0.024, Math.cos(th) * rr];
     }, 7, m);
+    m.low = [[0, 24 * 56 * 6], [i0, m.i.length - i0]]; // что видно в отражении: низ тела и юбка; выше оно уже погасло
     // бант: две петли, узел и два хвостика; сидит на макушке сбоку, чуть набок
     const cr = Math.cos(-0.36), sr = Math.sin(-0.36), cy = Math.cos(0.42), sy = Math.sin(0.42), put = (x, y, z) => { const a = cr * x - sr * y, b = sr * x + cr * y; return [BOW[0] + cy * a + sy * z, BOW[1] + b, BOW[2] - sy * a + cy * z]; };
     for (const q of [-1, 1]) {
-      grid(20, 14, (u, v) => {
+      grid(16, 11, (u, v) => {
         const th = -q * u * TAU, a = (v - 0.5) * Math.PI, c = Math.pow(Math.max(0, Math.cos(a)), 0.8), k = 0.3 + 0.7 * S(Math.sin(a), -1, 0.7);
         return put(q * (0.098 + 0.092 * Math.sin(a)), c * Math.sin(th) * 0.098 * k + 0.02 * S(Math.sin(a), -1, 1), c * Math.cos(th) * 0.05 * k + 0.012);
       }, 7, m);
-      grid(12, 8, (u, v) => { // хвостик
+      grid(8, 6, (u, v) => { // хвостик
         const th = q * u * TAU * -1, a = (v - 0.5) * Math.PI, c = Math.pow(Math.max(0, Math.cos(a)), 0.45), l = (Math.sin(a) + 1) / 2, w = 0.02 + 0.026 * l;
         return put(q * (0.012 + 0.075 * l) + c * Math.cos(th) * w * -q, -0.02 - 0.15 * l, c * Math.sin(th) * 0.012 + 0.012 + 0.012 * l);
       }, 7, m);
     }
-    grid(16, 10, (u, v) => { const th = u * TAU, a = (v - 0.5) * Math.PI; return put(Math.cos(a) * Math.sin(th) * 0.036, Math.sin(a) * 0.042, Math.cos(a) * Math.cos(th) * 0.038 + 0.032); }, 7.25, m);
+    grid(12, 8, (u, v) => { const th = u * TAU, a = (v - 0.5) * Math.PI; return put(Math.cos(a) * Math.sin(th) * 0.036, Math.sin(a) * 0.042, Math.cos(a) * Math.cos(th) * 0.038 + 0.032); }, 7.25, m);
     return m;
   }
   function bootMesh() {
@@ -322,7 +324,7 @@ void main(){
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(m.i), gl.STATIC_DRAW);
       [[0, 3, 0], [1, 3, 12], [2, 2, 24], [3, 1, 32]].forEach(([l, n, o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 36, o); });
-      return { vao, vb, n: m.i.length };
+      return { vao, vb, n: m.i.length, low: m.low };
     };
     G.body = mesh(bodyMesh());
     G.boot = mesh(bootMesh());
@@ -767,7 +769,7 @@ void main(){
       if (pass === 2) { gl.clear(gl.DEPTH_BUFFER_BIT); shadow(u); }
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
       gl.colorMask(pass > 0, pass > 0, pass > 0, pass > 0);
-      gl.uniformMatrix4fv(u.uM, false, bodyM); gl.uniform1i(u.uMode, 1); geo(G.body);
+      gl.uniformMatrix4fv(u.uM, false, bodyM); gl.uniform1i(u.uMode, 1); geo(G.body, pass < 2 && G.body.low);
       gl.uniform1i(u.uMode, 2); gl.uniformMatrix4fv(u.uM, false, ID);
       for (const l of limbs.tubes) { gl.uniform3fv(u.uA, l.a); gl.uniform3fv(u.uC, l.c); gl.uniform3fv(u.uE, l.e); gl.uniform2f(u.uR, l.r0, l.r1); geo(G.tube); }
       gl.uniform1i(u.uMode, 0);
@@ -796,7 +798,7 @@ void main(){
     gl.bindVertexArray(null);
     return true;
   }
-  const geo = (m) => { gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0); };
+  const geo = (m, parts) => { gl.bindVertexArray(m.vao); for (const [at, n] of parts || [[0, m.n]]) gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, at * 2); };
   function shadow(u) {
     gl.disable(gl.DEPTH_TEST); gl.uniform1i(u.uMode, 3);
     const k = 1 / (1 + P.y * 1.6), W = 0.62 * (0.72 + 0.28 * k);
