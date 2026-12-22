@@ -12,27 +12,43 @@ function backupDaily() {
   while (list.length > 5) store.del('bak:' + list.shift());
   store.set('baks', list);
 }
-let saveWarned = 0;
+let saveWarned = 0, saved = true; // saved — всё, что в DOC, лежит на устройстве
 function commit() {
-  if (!store.set('doc', DOC) && Date.now() - saveWarned > 60000) {
+  saved = store.set('doc', DOC);
+  if (!saved && Date.now() - saveWarned > 60000) {
     saveWarned = Date.now();
     toast('Не получилось сохранить: на устройстве не хватает места', { ms: 5000 });
   }
 }
 
+// Приложение открыто ещё в одной вкладке или окне и записи поменяли там: берём свежие, иначе следующая правка здесь их затрёт.
+function syncDoc() {
+  const raw = saved ? store.get('doc', null) : null;
+  if (!raw) return;
+  const doc = Core.clean(raw);
+  if (JSON.stringify(doc) === JSON.stringify(DOC)) return;
+  DOC = doc;
+  UNDO = null; toastUndoOff();
+  if (started() && !noteBusy()) refresh(); // заметку, которую пишут, не обрываем: она сохранится уже в свежие записи
+}
+window.addEventListener('storage', (e) => { if (e.key === 'bal:doc') syncDoc(); });
+
 // ---------- отмена ----------
-let UNDO = null; // журнал до последней правки, которую можно отменить
-function mutate(fn, undoText) {
+// Последнее действие, которое можно отменить: undo(doc) возвращает только то, что убрали, — оценки, поставленные после, остаются.
+// whole — отмена возвращает журнал целиком (восстановление из копии): после любой новой правки она уже не годится.
+let UNDO = null; // {undo, whole}
+function mutate(fn, undoText, undo) {
   backupDaily();
-  const before = undoText ? JSON.stringify(DOC) : null;
+  if (UNDO && UNDO.whole) { UNDO = null; toastUndoOff(); }
   fn(DOC);
   commit();
-  if (undoText) { UNDO = before; toast(undoText, { undo: true }); }
+  if (undoText) { UNDO = { undo }; toast(undoText, { undo: true }); }
 }
 function undoLast() {
   if (!UNDO) return;
-  DOC = Core.clean(JSON.parse(UNDO));
+  const u = UNDO;
   UNDO = null;
+  DOC = Core.clean(u.undo(DOC) || DOC);
   commit();
   refresh();
   toast('Отменено');
@@ -82,7 +98,15 @@ function ensureGroup(doc, name) {
   doc.groups[id] = { id, name, o: Core.nextOrder(doc.groups), u: Date.now() };
   return id;
 }
+// Фактор с таким названием раньше убирали — возвращается он сам, вместе с отметками в прошлых днях.
+// o.ready — готовый фактор: значок, группа и «сила», если их меняли, остаются прежними.
 function addFactor(o) {
+  const old = Object.values(DOC.factors).filter((f) => f.d && norm(f.name) === norm(o.name)).sort((a, b) => b.u - a.u)[0];
+  if (old) {
+    const g = DOC.groups[old.g];
+    saveFactor(old.id, o.ready ? { name: old.name, emo: old.emo, k: old.k, group: !old.g ? '' : g && !g.d ? g.name : o.group } : o);
+    return old.id;
+  }
   const id = newId();
   mutate((doc) => {
     doc.factors[id] = { id, name: o.name.trim().slice(0, 40), emo: Core.firstGlyph(o.emo), g: ensureGroup(doc, o.group), k: o.k === 'lv' ? 'lv' : 'yn', o: Core.nextOrder(doc.factors), u: Date.now() };
@@ -94,6 +118,7 @@ function saveFactor(id, o) {
     const f = doc.factors[id];
     if (!f) return;
     const was = f.k;
+    if (f.d) { delete f.d; f.o = Core.nextOrder(doc.factors); }
     f.name = o.name.trim().slice(0, 40); f.emo = Core.firstGlyph(o.emo); f.g = ensureGroup(doc, o.group); f.k = o.k === 'lv' ? 'lv' : 'yn'; f.u = Date.now();
     if (was === 'lv' && f.k === 'yn') for (const x of Object.values(doc.days)) if (x.f[id] > 1) { x.f[id] = 1; x.u = Date.now(); }
   });
@@ -101,7 +126,8 @@ function saveFactor(id, o) {
 function removeFactor(id) {
   const f = DOC.factors[id];
   if (!f) return;
-  mutate((doc) => { doc.factors[id].d = 1; doc.factors[id].u = Date.now(); }, '«' + f.name + '» убран из списка');
+  mutate((doc) => { doc.factors[id].d = 1; doc.factors[id].u = Date.now(); }, '«' + f.name + '» убран из списка',
+    (doc) => { const x = doc.factors[id]; if (x) { delete x.d; x.u = Date.now(); } });
 }
 function renameGroup(id, name) {
   mutate((doc) => { const g = doc.groups[id]; if (g) { g.name = name.trim().slice(0, 30); g.u = Date.now(); } });
@@ -109,10 +135,15 @@ function renameGroup(id, name) {
 function removeGroup(id) {
   const g = DOC.groups[id];
   if (!g) return;
+  const own = Object.values(DOC.factors).filter((f) => f.g === id).map((f) => f.id);
   mutate((doc) => {
     doc.groups[id].d = 1; doc.groups[id].u = Date.now();
     for (const f of Object.values(doc.factors)) if (f.g === id) { f.g = ''; f.u = Date.now(); }
-  }, 'Группа «' + g.name + '» убрана');
+  }, 'Группа «' + g.name + '» убрана', (doc) => {
+    if (!doc.groups[id]) return;
+    delete doc.groups[id].d; doc.groups[id].u = Date.now();
+    for (const x of own) { const f = doc.factors[x]; if (f && !f.g) { f.g = id; f.u = Date.now(); } }
+  });
 }
 function setPetName(name) {
   mutate((doc) => { doc.pet = { name: name.trim().slice(0, 20) || Core.PET, u: Date.now() }; });
@@ -139,16 +170,19 @@ function exportFile() {
   const text = JSON.stringify({ app: 'balance', v: 1, saved: new Date().toISOString(), doc: DOC });
   const blob = new Blob([text], { type: 'application/json' });
   const file = typeof File === 'function' ? new File([blob], name, { type: 'application/json' }) : null;
-  store.set('saved', Date.now());
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Копия сохранена в файл');
+  };
   if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-    navigator.share({ files: [file], title: 'Balance — копия записей' }).catch(() => {});
+    // AbortError — сама закрыла окно «Поделиться»; другая ошибка — окно не открылось, сохраняем обычным файлом
+    navigator.share({ files: [file], title: 'Balance — копия записей' }).catch((e) => { if (!e || e.name !== 'AbortError') download(); });
     return;
   }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  toast('Копия сохранена в файл');
+  download();
 }
 function parseBackup(text) {
   try {
@@ -163,7 +197,7 @@ function importDoc(doc) {
   const before = JSON.stringify(DOC);
   DOC = Core.merge(DOC, doc);
   commit();
-  UNDO = before;
+  UNDO = { whole: true, undo: () => JSON.parse(before) };
 }
 
 // Попросить устройство не стирать записи при нехватке места (там, где это умеют).

@@ -14,9 +14,11 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
+// страница приложения — корень сайта; другой файл, открытый прямо по адресу, её копию подменять не должен
+const isApp = (url) => /\/(index\.html)?$/.test(url.pathname);
 function fromNetwork(req) {
   return fetch(req).then((r) => {
-    if (r.ok && r.type === 'basic') { const copy = r.clone(); caches.open(CACHE).then((c) => c.put('./', copy)); }
+    if (r.ok && r.type === 'basic' && isApp(new URL(req.url))) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put('./', copy)); }
     return r;
   });
 }

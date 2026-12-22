@@ -1,6 +1,6 @@
 // Экран «Сегодня» — любой день: неделя сверху, персонаж, две оценки, факторы дня и заметка.
 // Каждое касание сохраняется сразу. Свайп влево-вправо листает дни, свайп по неделе — недели.
-const shownDay = () => VIEW.tday || todayStr();
+const shownDay = () => VIEW.tday || DRAWN || todayStr();
 let SAY = null; // фраза персонажа, сказанная в ответ на оценку: {d, text}
 function setDay(d) {
   noteFlush();
@@ -186,6 +186,7 @@ const meterAt = (el, x) => { const r = el.getBoundingClientRect(); return Math.m
 function applyScore(k, d, v, el) {
   const first = Core.ratedCount(DOC) === 0;
   setScore(d, k, v);
+  if (!v) SAY = null; // оценку сняли — и фраза о ней больше не к месту
   patchDay(d);
   const pill = el && v ? el.children[v - 1] : null;
   if (pill && pill.animate && !REDUCED()) pill.animate([{ transform: 'scale(.86)' }, { transform: 'scale(1.16)', offset: 0.55 }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.3, .8, .3, 1)' });
@@ -236,6 +237,7 @@ ACT.rest = (el) => {
   if (!canEdit(d)) return;
   const on = !Core.dayOf(DOC, d).rest, first = Core.ratedCount(DOC) === 0;
   setRest(d, on);
+  if (!on) SAY = null;
   patchDay(d);
   if (el.animate && !REDUCED()) el.animate([{ transform: 'scale(.94)' }, { transform: 'scale(1.05)', offset: 0.6 }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
   if (on) Cheer.score('sport', d, 0, true, el, first);
@@ -273,7 +275,7 @@ ACT.fx = (el) => {
 };
 function addPreset(i) {
   const p = PRESETS[i];
-  if (p && !factorByName(p[0])) addFactor({ name: p[0], emo: p[1], group: p[2], k: 'yn' });
+  if (p && !factorByName(p[0])) addFactor({ name: p[0], emo: p[1], group: p[2], k: 'yn', ready: true });
 }
 ACT['fx-preset'] = (el) => { addPreset(+el.dataset.i); refresh(); };
 ACT['fx-preset-all'] = () => { PRESETS.forEach((p, i) => addPreset(i)); refresh(); };
@@ -281,9 +283,12 @@ ACT['fx-preset-all'] = () => { PRESETS.forEach((p, i) => addPreset(i)); refresh(
 // ---------- заметка ----------
 function noteHtml(x) {
   return '<section class="note"><div class="sec-h"><h2>Заметка</h2></div>'
-    + '<textarea id="note" rows="2" maxlength="2000" placeholder="Пара слов о дне — если хочется" aria-label="Заметка о дне">' + esc(x.note) + '</textarea></section>';
+    + '<textarea id="note" rows="2" maxlength="2000" placeholder="Пара слов о дне — если хочется" aria-label="Заметка о дне">\n' + esc(x.note) + '</textarea></section>';
 }
 let noteTm = 0, noteDay = '';
+let noteAt = 0; // когда последний раз писали
+// заметку пишут прямо сейчас (не просто курсор остался в поле, а телефон давно погас)
+const noteBusy = () => !!document.activeElement && document.activeElement.id === 'note' && Math.abs(now().getTime() - noteAt) < 120000;
 function noteFlush() {
   clearTimeout(noteTm); noteTm = 0;
   const t = $('#tswipe #note');
@@ -294,11 +299,12 @@ const noteFit = (t) => { t.style.height = 'auto'; t.style.height = Math.min(Math
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id !== 'note' || t.closest('.pg-nb')) return;
-  noteDay = shownDay();
+  noteDay = shownDay(); noteAt = now().getTime();
   noteFit(t);
   clearTimeout(noteTm);
   noteTm = setTimeout(noteFlush, 700);
 });
+document.addEventListener('focusin', (e) => { if (e.target.id === 'note') noteAt = now().getTime(); });
 document.addEventListener('focusout', (e) => { if (e.target.id === 'note') noteFlush(); });
 window.addEventListener('pagehide', noteFlush);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') noteFlush(); });

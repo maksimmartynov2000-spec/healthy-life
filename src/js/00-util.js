@@ -4,9 +4,9 @@ const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]);
 // Типографика: тире не начинает строку, число не отрывается от своего слова («3 г», «10 минут»), «3–4» не рвётся.
-// Годится и для разметки: меняется только текст между тегами.
+// Годится и для разметки: меняется только текст между тегами; то, что человек написал в поле (textarea), не трогаем.
 const nbText = (t) => t.replace(/ — /g, '\u00A0— ').replace(/(\d) (?=[а-яёa-z])/gi, '$1\u00A0').replace(/(\d)–(\d)/g, '$1\u2060–\u2060$2');
-const nb = (s) => String(s).replace(/(^|>)([^<]+)/g, (m, a, t) => a + nbText(t));
+const nb = (s) => String(s).replace(/<textarea[^]*?<\/textarea|(^|>)([^<]+)/g, (m, a, t) => (t === undefined ? m : a + nbText(t)));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const store = {

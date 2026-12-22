@@ -22,10 +22,13 @@ const demo = require('./demo.js');
 
 const QUICK = process.argv.includes('quick');
 const ROOT = path.resolve(__dirname, '..');
-const WORK = path.join(ROOT, '.work', 'check');
+const ONLY = process.argv.slice(2).filter((a) => a !== 'quick' && !a.startsWith('size='));
+const SIZE = (process.argv.find((a) => a.startsWith('size=')) || '').slice(5).split(',').filter(Boolean); // size=i12pm,mini — только эти экраны
+const PART = ONLY.concat(SIZE.slice(0, 1)).map((x) => '-' + x).join(''); // у части проверки свои папки: части можно запускать одновременно
+const WORK = path.join(ROOT, '.work', 'check' + PART);
 fs.rmSync(WORK, { recursive: true, force: true });
 fs.mkdirSync(WORK, { recursive: true });
-const SITE = path.join(ROOT, '.work', 'site');
+const SITE = path.join(ROOT, '.work', 'site' + PART);
 fs.rmSync(SITE, { recursive: true, force: true });
 fs.mkdirSync(SITE, { recursive: true });
 const SRC = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
@@ -62,7 +65,7 @@ const SIZES = [
   ['i12pm', 428, 926], ['i15', 393, 852], ['small', 320, 568], ['android', 360, 640],
   ['mini', 744, 1133], ['miniL', 1133, 744], ['pro11', 834, 1194], ['pro11L', 1194, 834],
   ['air13', 1470, 956, 'mouse'], ['air15', 1710, 1112, 'mouse'], ['i12pmL', 926, 428],
-].filter((s) => !QUICK || s[0] === 'i12pm' || s[0] === 'miniL');
+].filter((s) => (SIZE.length ? SIZE.includes(s[0]) : !QUICK || s[0] === 'i12pm' || s[0] === 'miniL'));
 const PHONE = [428, 926];
 
 let browser, URL0;
@@ -165,6 +168,7 @@ function ghMock() {
       M.auths.add(auth);
       if (!u.pathname.startsWith(GH_REPO)) { M.stray.push(m + ' ' + u.pathname); return send(404, { message: 'Not Found' }); }
       if (M.down) return send(500, { message: 'Server Error' });
+      if (M.limit) return route.fulfill({ status: 403, headers: Object.assign({ 'Content-Type': 'application/json', 'Access-Control-Expose-Headers': 'X-RateLimit-Remaining, Retry-After', 'X-RateLimit-Remaining': '0' }, H), body: '{"message":"API rate limit exceeded"}' });
       if (!M.good.has(auth) && !M.norepo.has(auth)) return send(401, { message: 'Bad credentials' });
       if (M.norepo.has(auth)) return send(404, { message: 'Not Found' });
       const rest = u.pathname.slice(GH_REPO.length);
@@ -1646,17 +1650,204 @@ async function luna3d() {
   await T.close();
 }
 
+// ---------- редкие случаи: полночь, отмена после других правок, две вкладки, заметка, вырез экрана ----------
+async function edges() {
+  console.log('Редкие случаи');
+  const vis = (P, v, t) => P.evaluate(([v, t]) => { if (t) window.__now = t; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, [v, t]);
+  // полночь прошла, а экран ещё не перерисован: отметка — в тот день, который на экране
+  let T = await open(PHONE, { started: true, now: at('2026-12-20T23:59:30'), tag: 'полночь' });
+  let P = T.page;
+  await P.waitForTimeout(600); // стартовый вопрос про ночь уже позади
+  await P.evaluate((t) => { window.__now = t; }, at('2026-12-21T00:00:20'));
+  await T.rate('food', 8);
+  eq((await T.day('2026-12-20')).food, 8, 'сразу после полуночи оценка идёт в день, который на экране');
+  eq((await T.day('2026-12-21')).food, 0, 'в новый день, которого на экране нет, ничего не попало');
+  await vis(P, 'visible');
+  await P.waitForTimeout(500);
+  eq(await T.shown(), '2026-12-21', 'потом экран переходит на новый день');
+  ok(await P.isVisible('.sheet-wrap.on [data-a="night-yes"]'), 'и спрашивает, за какой день');
+  await T.close();
+  // пишет заметку в полночь — не перебиваем
+  T = await open(PHONE, { started: true, now: at('2026-12-20T23:59:30'), tag: 'полночь, заметка' }); P = T.page;
+  await T.tap('#note');
+  await P.keyboard.type('дописываю');
+  await vis(P, 'visible', at('2026-12-21T00:00:40'));
+  await P.keyboard.type(' мысль');
+  await P.evaluate(() => document.activeElement && document.activeElement.blur());
+  eq((await T.day('2026-12-20')).note, 'дописываю мысль', 'заметку, которую пишут в полночь, не обрывает');
+  await vis(P, 'visible');
+  await P.waitForTimeout(400);
+  eq(await T.shown(), '2026-12-21', 'заметка дописана — открылся новый день');
+  await T.close();
+  // телефон погас с курсором в заметке, утром открыла снова — уже новый день, вчерашняя заметка цела
+  T = await open(PHONE, { started: true, now: at('2026-12-20T22:00:00'), tag: 'заметка на ночь' }); P = T.page;
+  await T.tap('#note');
+  await P.keyboard.type('спать');
+  await vis(P, 'hidden'); await vis(P, 'visible', at('2026-12-21T09:00:00'));
+  eq([await T.shown(), await P.inputValue('#note')], ['2026-12-21', ''], 'утром открыт новый день, хотя курсор оставался в заметке');
+  eq((await T.day('2026-12-20')).note, 'спать', 'вчерашняя заметка на месте');
+  // наступил новый день, пока было открыто окно
+  await P.evaluate((t) => { ACT.how(); window.__now = t; }, at('2026-12-22T09:00:00'));
+  await vis(P, 'visible');
+  ok(await P.isVisible('.sheet-wrap.on'), 'открытое окно новый день не закрывает');
+  await P.evaluate(() => closeSheet());
+  await P.waitForTimeout(100);
+  eq([await T.shown(), await T.text('.eyebrow')], ['2026-12-22', 'Вторник · 22 декабря'], 'окно закрыли — на экране новый день');
+  await T.close();
+  // открыла вчерашний день, вернулась через полдня — на экране сегодняшний
+  T = await open(PHONE, { doc: demo(5, NOW), now: at('2026-12-20T08:00:00'), tag: 'возврат' }); P = T.page;
+  await T.tap('.wd', 4);
+  await P.waitForTimeout(600);
+  eq(await T.shown(), '2026-12-18', 'открыт прошлый день');
+  await vis(P, 'hidden'); await vis(P, 'visible', at('2026-12-20T08:20:00'));
+  eq(await T.shown(), '2026-12-18', 'вернулась через 20 минут — день тот же');
+  await vis(P, 'hidden'); await vis(P, 'visible', at('2026-12-20T20:00:00'));
+  eq(await T.shown(), TODAY, 'вернулась вечером — открыт сегодняшний день');
+  eq(await T.text('.dh'), 'Сегодня', 'и заголовок — «Сегодня»');
+  await T.close();
+
+  // «Отменить» возвращает только то, что убрали: оценка, поставленная после, остаётся
+  T = await open(PHONE, { doc: demo(5, NOW), tag: 'отмена' }); P = T.page;
+  await P.evaluate(() => { removeFactor('fStress01'); refresh(); });
+  await T.rate('food', 9);
+  await T.tap('#toast [data-a="undo"]');
+  let doc = await T.doc();
+  ok(!doc.factors.fStress01.d, 'фактор вернулся');
+  eq((doc.days[TODAY] || {}).food, 9, 'оценка, поставленная после удаления, не пропала');
+  await P.evaluate(() => { removeGroup('gLife001'); refresh(); });
+  await T.rate('sport', 6);
+  await T.tap('#toast [data-a="undo"]');
+  doc = await T.doc();
+  ok(!doc.groups.gLife001.d && doc.factors.fStress01.g === 'gLife001' && doc.factors.fWork0001.g === 'gLife001', 'группа вернулась вместе с факторами');
+  eq((doc.days[TODAY] || {}).sport, 6, 'оценка, поставленная после удаления группы, не пропала');
+  // отмена восстановления из копии возвращает всё целиком, поэтому после новой правки её не предлагаем
+  await P.evaluate(() => { importDoc(Core.clean({ days: { '2026-11-01': { food: 5, u: 9 } } })); refresh(); toast('Записи из копии добавлены', { undo: true }); });
+  await T.rate('food', 7);
+  await P.waitForTimeout(300);
+  ok(!(await P.evaluate(() => document.querySelector('#toast').classList.contains('on'))), 'после новой правки отмена восстановления не предлагается');
+  await P.evaluate(() => undoLast());
+  eq((await T.day(TODAY)).food, 7, 'и новая правка не теряется');
+
+  // убранный фактор добавили снова — прошлые отметки с ним вернулись
+  await P.evaluate(() => { for (const f of ['fBadSleep', 'fTired001']) removeFactor(f); DOC.days['2026-12-18'] = Object.assign(Core.emptyDay(), { food: 5, f: { fBadSleep: 1, fTired001: 3 }, u: 5 }); });
+  await P.evaluate(() => { addPreset(0); addPreset(3); refresh(); });
+  doc = await T.doc();
+  ok(!doc.factors.fBadSleep.d && !doc.factors.fTired001.d, 'готовый фактор, который убирали, вернулся тот же');
+  eq(Object.values(doc.factors).filter((f) => f.name === 'Плохо спала').length, 1, 'двойника не появилось');
+  eq(doc.days['2026-12-18'].f, { fBadSleep: 1, fTired001: 3 }, 'прошлые отметки и сила на месте');
+
+  // оценку сняли — похвала за неё не остаётся
+  await P.evaluate(() => Cheer.closeMile()); // окно серии после прежних оценок
+  await P.waitForTimeout(400);
+  await T.rate('sport', 9);
+  await P.waitForTimeout(1300);
+  await P.evaluate(() => Cheer.closeMile());
+  await P.waitForTimeout(400);
+  const praise = await T.say();
+  await T.rate('sport', 9);
+  await P.waitForTimeout(200);
+  eq((await T.day(TODAY)).sport, 0, 'повторное касание сняло оценку');
+  ok((await T.say()) !== praise, 'оценку сняли — похвала за неё ушла', praise);
+  await T.close();
+
+  // заметка: текст не меняется сам, если показать его снова
+  const NOTE = '\nСъела 3 г соли — и 2–3 печенья, 10 минут шла';
+  T = await open(PHONE, { doc: { v: 1, days: { [TODAY]: { food: 6, note: NOTE, u: 1 } } }, tag: 'заметка' }); P = T.page;
+  eq(await P.evaluate(() => document.querySelector('#note').value), NOTE, 'в поле заметки — ровно то, что написано');
+  await T.tap('#note');
+  await P.keyboard.press('End');
+  await P.keyboard.type('!');
+  await P.evaluate(() => { document.activeElement.blur(); });
+  ok(!/[\u00A0\u2060]/.test((await T.day(TODAY)).note), 'невидимых знаков в заметке не прибавляется');
+  // набрала и сразу что-то нажала (на iPhone поле при этом не теряет фокус)
+  await T.tap('#note');
+  await P.keyboard.type('ХВОСТ');
+  await P.evaluate(() => refresh());
+  await P.waitForTimeout(900);
+  ok(/ХВОСТ/.test((await T.day(TODAY)).note), 'последние слова заметки не теряются при перерисовке');
+  await T.close();
+
+  // две вкладки: правка в одной видна в другой и не затирается
+  T = await open([1470, 956], { mouse: true, doc: demo(5, NOW), tag: 'две вкладки' }); P = T.page;
+  const P2 = await T.ctx.newPage();
+  await P2.addInitScript((n) => { window.__now = n; window.__noSw = true; window.__noSplash = true; }, NOW);
+  await P2.goto(URL0);
+  await P2.waitForTimeout(300);
+  const press = async (Q, sel, n) => { const b = await Q.locator(sel).nth(n).boundingBox(); await Q.mouse.click(b.x + b.width / 2, b.y + b.height / 2); }; // у плашек нет своих касаний: их ловит шкала
+  await press(P2, '#rate-food .pl', 8);
+  await P2.waitForTimeout(400);
+  eq(await P.evaluate(() => document.querySelectorAll('#rate-food .pl.on').length), 9, 'оценка из соседней вкладки видна');
+  await press(P, '#rate-sport .pl', 5);
+  await P.waitForTimeout(200);
+  doc = await T.doc();
+  eq([doc.days[TODAY].food, doc.days[TODAY].sport], [9, 6], 'правки из двух вкладок не затирают друг друга');
+  await P2.close();
+  // окно серии: Escape закрывает, стрелки под ним дни не листают
+  await P.evaluate(() => { document.activeElement.blur(); Cheer.closeMile(); });
+  await P.waitForTimeout(1300);
+  await P.evaluate(() => { Cheer.closeMile(); });
+  await P.waitForTimeout(400);
+  await P.evaluate(() => Cheer.mileShow({ kind: 'log', n: 7 }));
+  await P.waitForTimeout(300);
+  await P.keyboard.press('ArrowLeft');
+  await P.waitForTimeout(600);
+  eq(await T.shown(), TODAY, 'под окном серии стрелки дни не листают');
+  await P.keyboard.press('Escape');
+  await P.waitForTimeout(500);
+  eq(await P.locator('.mile').count(), 0, 'Escape закрывает окно серии');
+  await T.close();
+
+  // iPhone 12 Pro Max боком: вырез экрана слева не закрывает меню и записи
+  T = await open([926, 428], { doc: demo(20, NOW), tag: 'вырез' }); P = T.page;
+  const cdp = await T.ctx.newCDPSession(P);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 47, right: 47, bottom: 21 } });
+  await P.waitForTimeout(300);
+  for (const tab of ['today', 'cal', 'set']) {
+    await P.evaluate((t) => go(t), tab);
+    await P.waitForTimeout(250);
+    const r = await P.evaluate(() => {
+      const xs = (s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+      return { menu: Math.min(...xs('.tab .ic, .tab span').map((r) => r.left)), tabs: Math.max(...xs('.tab').map((r) => r.right)), left: Math.min(...xs('#app .card, #app .week, #app .cal-m, #app h1').map((r) => r.left)), right: Math.max(...xs('#app .card, #app .week, #app .cal-m').map((r) => r.right)) };
+    });
+    ok(r.menu >= 47, 'боком, ' + tab + ': меню не под вырезом', JSON.stringify(r));
+    ok(r.left > r.tabs && r.right <= 926 - 47, 'боком, ' + tab + ': записи между меню и краем', JSON.stringify(r));
+    await T.shot('edges-notch-' + tab);
+  }
+  await T.close();
+
+  // хранилище просит подождать (слишком много запросов) — это не «нужен ключ»
+  const gh = ghMock();
+  gh.good.add(KEY('L')); gh.limit = true;
+  T = await open(PHONE, { doc: demo(3, NOW), gh, keys: { gh: { token: KEY('L'), dev: 'abc123', kind: 'iPhone' } }, tag: 'лимит запросов' }); P = T.page;
+  await P.evaluate(() => Cloud.save().catch(() => {}));
+  eq(await P.evaluate(() => Cloud.err), '', 'лимит запросов к хранилищу не выдаётся за плохой ключ');
+  await T.close();
+
+  // открыли напрямую картинку сайта — сохранённая для работы без интернета страница не испортилась
+  T = await open(PHONE, { doc: demo(3, NOW), sw: true, tag: 'офлайн-копия' }); P = T.page;
+  await P.evaluate(() => navigator.serviceWorker.ready);
+  await P.waitForTimeout(500);
+  await P.goto(URL0 + 'luna-wave.webp');
+  await P.waitForTimeout(400);
+  await T.ctx.setOffline(true);
+  await P.goto(URL0).catch(() => {});
+  await P.waitForTimeout(400);
+  ok(await P.locator('#week').count() === 1, 'после прямого открытия картинки приложение без интернета открывается');
+  await T.close();
+}
+
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   URL0 = 'http://127.0.0.1:' + server.address().port + '/';
   put('dev', 1);
   browser = await chromium.launch();
   const t0 = Date.now();
-  const only = process.argv.slice(2).filter((a) => a !== 'quick');
+  const only = ONLY;
   const run = async (name, fn) => { if (only.length && !only.includes(name)) return; try { await fn(); } catch (e) { ok(false, 'проверка «' + name + '» оборвалась', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')); } };
   await run('view', viewAll);
   put('dev', 1);
   await run('scenes', scenarios);
+  await run('edges', edges);
   await run('luna3d', luna3d);
   await run('splash', splash);
   await run('cloud', cloud);
@@ -1666,6 +1857,6 @@ async function luna3d() {
   ok(uniq.length === 0, 'нет ошибок в консоли', uniq.slice(0, 6).join(' || '));
   await browser.close();
   server.close();
-  console.log('\n' + (fails ? 'НЕ ПРОШЛО: ' + fails + ' из ' + (fails + passed) + '\n  — ' + failed.join('\n  — ') : 'Всё прошло: ' + passed + ' проверок') + ' (' + Math.round((Date.now() - t0) / 1000) + ' с). Скриншоты — в .work/check/');
+  console.log('\n' + (fails ? 'НЕ ПРОШЛО: ' + fails + ' из ' + (fails + passed) + '\n  — ' + failed.join('\n  — ') : 'Всё прошло: ' + passed + ' проверок') + ' (' + Math.round((Date.now() - t0) / 1000) + ' с). Скриншоты — в .work/check' + PART + '/');
   process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
