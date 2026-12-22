@@ -1,4 +1,4 @@
-// Мелли — маршмеллоу в шарфике и на коньках. Настоящая 3D-модель, рисуется вживую на видеочипе (WebGL 2), без библиотек.
+// Мелли — маршмеллоу-фигуристка: шарфик, бант, юбочка и коньки. Настоящая 3D-модель, рисуется вживую на видеочипе (WebGL 2), без библиотек.
 // Тело мягкое: пружинит, гнётся от движения и сминается под пальцем; шарф — цепочка звеньев с весом и инерцией.
 // На странице один холст: Zef.mount(рамка, поле) переносит его туда, где Мелли сейчас нужна живой. Во всех остальных
 // местах, до запуска видеочипа, без WebGL 2 и при «уменьшении движения» — готовая картинка (19-stills.js),
@@ -11,6 +11,8 @@ const FRAME = { w: 1.5, h: 2.3, g: 0.29 };
 const Zef = (() => {
   const TAU = Math.PI * 2, BH = 1.46, BR = 0.312, HIP = 0.44; // высота и радиус тела, высота низа тела надо льдом
   const FACE = 1.03, SCARF = 0.7, SHOULDER = 0.52;
+  const WAIST = 0.41, HEM = 0.115, SKIRT = 0.175; // юбочка: пояс, край (высота по телу) и насколько край шире тела
+  const BOW = [0.15, 1.37, 0.222]; // узел банта на голове
   const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
   const mix = (a, b, k) => a + (b - a) * k;
   const S = (t, a, b) => { const k = clamp((t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); }; // плавно 0 → 1 с a по b
@@ -18,7 +20,7 @@ const Zef = (() => {
   const outB = (k) => { k = clamp(k, 0, 1) - 1; return 1 + 2.7 * k * k * k + 1.7 * k * k; }; // с небольшим перелётом
 
   // ---------- сетки: x y z, нормаль, u v, материал ----------
-  // материалы: 0 — тело, 1 — вязка, 2 — ботинок, 3 — мех, 4 — сталь, 5 — подошва
+  // материалы: 0 — тело, 1 — вязка, 2 — ботинок, 3 — мех, 4 — сталь, 5 — подошва, 6 — юбка, 7 — атлас: бант и пояс
   function grid(nu, nv, fn, mat, out) { // поверхность fn(u, v) → [x, y, z]; нормали считаем по соседям
     const V = out.v, I = out.i, base = V.length / 9, e = 1e-3;
     for (let j = 0; j <= nv; j++) {
@@ -45,7 +47,7 @@ const Zef = (() => {
     const m = { v: [], i: [] };
     grid(56, 44, (u, v) => { // мягкий столбик: сверхэллипс с лёгкими неровностями
       const th = u * TAU, a = (v - 0.5) * Math.PI, c = Math.pow(Math.cos(a), 0.34), y = BH / 2 * (1 + sgp(Math.sin(a), 0.5));
-      const t = y / BH, r = BR * c * (1 + 0.045 * Math.sin(t * 2.6 + 0.3) - 0.03 * t + 0.008 * Math.sin(th * 3 + t * 5) + 0.006 * Math.sin(th * 2 - t * 9));
+      const t = y / BH, r = BR * c * (1 - 0.075 * Math.exp(-Math.pow((y - WAIST) / 0.13, 2)) + 0.045 * Math.sin(t * 2.6 + 0.3) - 0.03 * t + 0.008 * Math.sin(th * 3 + t * 5) + 0.006 * Math.sin(th * 2 - t * 9));
       return [Math.sin(th) * r, y, Math.cos(th) * r];
     }, 0, m);
     // шарф: два витка с разным наклоном
@@ -63,6 +65,34 @@ const Zef = (() => {
       return [kx + Math.cos(a) * Math.sin(th) * 0.076, ky + Math.sin(a) * 0.092, kz + Math.cos(a) * Math.cos(th) * 0.064];
     }, 1, m);
     for (let k = m.v.length - 19 * 13 * 9; k < m.v.length; k += 9) m.v[k + 6] += 2;
+    // юбочка: пышный верх с опушкой и светлая оборка под ним; складки глубже к краю
+    const skirt = (y0, y1, r0, w, n, amp, sh, layer) => grid(112, 9, (u, v) => {
+      const th = u * TAU, k = Math.pow(v, 0.8), f = amp * v * Math.cos(th * n + sh), rr = r0 + w * k + f;
+      return [Math.sin(-th) * rr, y0 + (y1 - y0) * v + f * 0.35, Math.cos(-th) * rr];
+    }, 6 + layer, m);
+    skirt(WAIST - 0.02, HEM - 0.052, BR - 0.02, SKIRT - 0.018, 18, 0.016, 1.6, 0.25);
+    skirt(WAIST, HEM, BR - 0.012, SKIRT, 12, 0.017, 0, 0);
+    grid(112, 10, (u, v) => { // опушка по краю
+      const th = u * TAU, ph = v * TAU, k = 1 + 0.16 * Math.sin(th * 34) , f = 0.017 * Math.cos(th * 12), rr = BR - 0.012 + SKIRT + f + Math.cos(ph) * 0.021 * k;
+      return [Math.sin(th) * rr, HEM + f * 0.35 + Math.sin(ph) * 0.021 * k, Math.cos(th) * rr];
+    }, 6.4, m);
+    grid(64, 8, (u, v) => { // пояс
+      const th = u * TAU, ph = v * TAU, rr = BR - 0.012 + Math.cos(ph) * 0.017;
+      return [Math.sin(th) * rr, WAIST + Math.sin(ph) * 0.024, Math.cos(th) * rr];
+    }, 7, m);
+    // бант: две петли, узел и два хвостика; сидит на макушке сбоку, чуть набок
+    const cr = Math.cos(-0.36), sr = Math.sin(-0.36), cy = Math.cos(0.42), sy = Math.sin(0.42), put = (x, y, z) => { const a = cr * x - sr * y, b = sr * x + cr * y; return [BOW[0] + cy * a + sy * z, BOW[1] + b, BOW[2] - sy * a + cy * z]; };
+    for (const q of [-1, 1]) {
+      grid(20, 14, (u, v) => {
+        const th = -q * u * TAU, a = (v - 0.5) * Math.PI, c = Math.pow(Math.max(0, Math.cos(a)), 0.8), k = 0.3 + 0.7 * S(Math.sin(a), -1, 0.7);
+        return put(q * (0.098 + 0.092 * Math.sin(a)), c * Math.sin(th) * 0.098 * k + 0.02 * S(Math.sin(a), -1, 1), c * Math.cos(th) * 0.05 * k + 0.012);
+      }, 7, m);
+      grid(12, 8, (u, v) => { // хвостик
+        const th = q * u * TAU * -1, a = (v - 0.5) * Math.PI, c = Math.pow(Math.max(0, Math.cos(a)), 0.45), l = (Math.sin(a) + 1) / 2, w = 0.02 + 0.026 * l;
+        return put(q * (0.012 + 0.075 * l) + c * Math.cos(th) * w * -q, -0.02 - 0.15 * l, c * Math.sin(th) * 0.012 + 0.012 + 0.012 * l);
+      }, 7, m);
+    }
+    grid(16, 10, (u, v) => { const th = u * TAU, a = (v - 0.5) * Math.PI; return put(Math.cos(a) * Math.sin(th) * 0.036, Math.sin(a) * 0.042, Math.cos(a) * Math.cos(th) * 0.038 + 0.032); }, 7.25, m);
     return m;
   }
   function bootMesh() {
@@ -103,10 +133,15 @@ const Zef = (() => {
 precision highp float;
 layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; layout(location=3) in float mat;
 uniform mat4 uP, uM; uniform highp int uMode; uniform vec4 uB; uniform vec4 uPk; uniform vec3 uPn;
-uniform vec3 uA, uC, uE; uniform vec2 uR; uniform float uRefl;
+uniform vec3 uA, uC, uE; uniform vec2 uR; uniform float uRefl; uniform vec4 uSk; uniform vec2 uBw;
 out vec3 vW, vN, vO; out vec2 vUv; flat out float vM;
 const float H=${BH.toFixed(3)};
 vec3 D(vec3 q){
+  if(mat>5.9&&mat<6.9){ // юбка: взлетает от вращения и в прыжке, отстаёт в повороте, край качается
+    float v=clamp((${WAIST.toFixed(3)}-q.y)/${(WAIST - HEM).toFixed(3)},0.,1.15), a=uSk.y*v, c=cos(a), z=sin(a);
+    q.xz=vec2(c*q.x+z*q.z,-z*q.x+c*q.z); float th=atan(q.x,q.z);
+    q.xz*=1.+uSk.x*v*(.62+.05*sin(th*4.+uBw.y)); q.y+=uSk.x*v*(.12+.12*v)+.016*v*uSk.x*sin(th*6.-uBw.y); q.xz+=uSk.zw*v;
+  } else if(mat>6.9){ vec3 k=vec3(${BOW.map((x) => x.toFixed(3)).join(',')}); if(q.y>1.) q.y+=uBw.x*distance(q.xz,k.xz); }
   float t=clamp(q.y/H,0.,1.1);
   vec3 dd=q-uPk.xyz; q+=uPn*uPk.w*exp(-dot(dd,dd)/.05);
   float s=uB.x, b=1./sqrt(s);
@@ -138,6 +173,7 @@ uniform highp int uMode; uniform vec3 uEye; uniform vec4 uF1, uF2, uF3; uniform 
 const float H=${BH.toFixed(3)}, R=${BR.toFixed(3)}, YF=${FACE.toFixed(3)}, YS=${SCARF.toFixed(3)};
 float h21(vec2 q){ q=fract(q*vec2(123.34,456.21)); q+=dot(q,q+45.32); return fract(q.x*q.y); }
 float ns(vec2 q){ vec2 i=floor(q), f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
+float sg(vec2 p, vec2 a, vec2 b){ vec2 q=p-a, c=b-a; return length(q-c*clamp(dot(q,c)/dot(c,c),0.,1.)); }
 float cov(float d){ float w=max(fwidth(d),1e-4); return 1.-smoothstep(-w*.75,w*.75,d); }
 float ell(vec2 q, vec2 r){ float k=length(q/r); return (k-1.)*min(r.x,r.y); }
 // дужка: k > 0 — концами вверх (улыбка), k < 0 — домиком
@@ -178,8 +214,12 @@ void main(){
       base=mix(base,vec3(.99,.80,.56),tst*.95); base=mix(base,vec3(.87,.58,.32),cap*.85);
       sh=mix(sh,vec3(.86,.62,.56),tst);
       ao*=1.-.42*exp(-pow((y-YS+.02)/.17,2.));
-      ao*=.80+.20*smoothstep(-.02,.22,y);
+      ao*=.80+.20*smoothstep(-.02,.22,y); ao*=1.-.45*exp(-pow((y-.27)/.13,2.));
       base*=1.+.022*(ns(vec2(th*26.,y*60.))-.5);
+      float dr=cov(y-.60);                                              // платье фигуристки: до самого низа, с блёстками
+      if(dr>0.){ base=mix(base,vec3(.70,.56,1.),dr); sh=mix(sh,vec3(.50,.38,.74),dr); ao=mix(ao,min(1.,ao+.12),dr);
+        vec2 g=vec2(th*11.,y*36.); vec2 gi=floor(g); float gh=h21(gi+7.); vec2 gf=fract(g)-.5-(vec2(h21(gi+1.3),h21(gi+9.1))-.5)*.5;
+        base=mix(base,vec3(1.25,1.15,1.35),dr*step(.62,gh)*step(.42,y)*smoothstep(.17,.06,length(gf))); }
     }
     c=lit(base,sh,N,V,22.,.16)*mix(vec3(.86,.58,.70),vec3(1.),ao);
     if(uMode==1){ // лицо: нарисовано прямо на теле и гнётся вместе с ним
@@ -199,6 +239,10 @@ void main(){
           ec=mix(ec,vec3(.95,.88,1.),.8*cov(length(e1-vec2(.018,-.027*op))-.0085));
           c=mix(c,ec,a);
         }
+        float lh=min(sg(e,vec2(.040,.047),vec2(.074,.078)),sg(e,vec2(.050,.026),vec2(.090,.046)))-.0068; // реснички
+        c=mix(c,ink,cov(lh)*smoothstep(.45,.8,op));
+        lh=min(sg(e,vec2(.050,-.022),vec2(.086,-.012)),sg(e,vec2(.044,-.004),vec2(.078,.016)))-.0062; c=mix(c,ink,cov(lh)*smoothstep(.5,.9,uF1.y));
+        lh=min(sg(e,vec2(.050,.016),vec2(.082,.002)),sg(e,vec2(.036,-.006),vec2(.058,-.030)))-.0062; c=mix(c,ink,cov(lh)*smoothstep(.5,.9,uF1.z));
         if(uF1.y>.01) c=mix(c,ink,cov(arc(e-vec2(0.,.004),.052,-.05*uF1.y-.004,.0125))*smoothstep(.4,.85,uF1.y));
         if(uF1.z>.01) c=mix(c,ink,cov(arc(e+vec2(0.,.004),.05,.034*uF1.z+.003,.0115))*smoothstep(.4,.85,uF1.z));
         vec2 m=vec2(q.x-l.x*.8,q.y-l.y*.8+.083);
@@ -231,7 +275,15 @@ void main(){
   } else if(vM<4.5){
     float e=.5+.5*N.y; vec3 s=mix(vec3(.34,.34,.52),vec3(.93,.95,1.),smoothstep(.25,.95,e));
     c=s+vec3(1.)*pow(max(dot(N,normalize(vec3(-.46,.72,.52)+V)),0.),30.)*.9+.18*pow(1.-abs(dot(N,V)),2.);
-  } else c=lit(vec3(.97,.90,.95),vec3(.6,.5,.7),N,V,10.,.05);
+  } else if(vM<5.5) c=lit(vec3(.97,.90,.95),vec3(.6,.5,.7),N,V,10.,.05);
+  else {
+    if(dot(N,V)<0.) N=-N;
+    if(vM<6.1){ c=lit(mix(vec3(.80,.66,1.),vec3(.66,.52,1.),vUv.y),vec3(.52,.40,.76),N,V,30.,.22)*(.88+.12*cos(vUv.x*75.4)); }
+    else if(vM<6.3) c=lit(vec3(1.,.90,.97),vec3(.74,.55,.80),N,V,20.,.08);
+    else if(vM<6.6) c=lit(vec3(1.,.97,.98)*(.90+.16*ns(vUv*vec2(170.,12.))),vec3(.74,.60,.80),N,V,8.,.04);
+    else if(vO.y>1.) c=lit(vec3(1.,.38,.53)*(vM>7.1?.92:1.),vec3(.66,.34,.58),N,V,36.,.45);
+    else c=lit(vec3(.70,.54,1.),vec3(.48,.36,.72),N,V,40.,.5);
+  }
   float a=uAlpha;
   if(uRefl>.5){ a*=.27*smoothstep(-uRd,-.0,vW.y); c=mix(c,vec3(.42,.34,.78),.35); }
   vec3 hi=max(c-.86,0.); c=min(c,.86)+.14*(1.-exp(-hi*8.)); o=vec4(clamp(c,0.,1.)*a,a);
@@ -293,7 +345,7 @@ void main(){
     if (G.u) return true;
     for (const p of [G.main, G.part]) if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { if (!gl.isContextLost()) { dead = true; G.err = gl.getProgramInfoLog(p); } return false; }
     const loc = (p, names) => names.reduce((o, n) => { o[n] = gl.getUniformLocation(p, n); return o; }, {});
-    G.u = loc(G.main, ['uP', 'uM', 'uMode', 'uB', 'uPk', 'uPn', 'uA', 'uC', 'uE', 'uR', 'uRefl', 'uEye', 'uF1', 'uF2', 'uF3', 'uAlpha', 'uTint', 'uRd']);
+    G.u = loc(G.main, ['uP', 'uM', 'uMode', 'uB', 'uPk', 'uPn', 'uA', 'uC', 'uE', 'uR', 'uRefl', 'uEye', 'uF1', 'uF2', 'uF3', 'uAlpha', 'uTint', 'uRd', 'uSk', 'uBw']);
     G.pu = loc(G.part, ['uP', 'uS']);
     return true;
   }
@@ -320,16 +372,16 @@ void main(){
   // l*, r* — левая и правая (для зрителя) рука: r — подъём (0 — вниз, 3,1 — вверх), f — вперёд; hug — обнимает себя;
   // f1*, f2* — левая и правая ножка: x, y, z — сдвиг, a — разворот носка, p — носок вверх;
   // eo, ej, es — глаза открыты / радостные / закрыты; mc, mo, oo — улыбка, рот открыт, «о»; ck — румянец; lx, ly — взгляд; zoom — ближе
-  const REST_POSE = { x: 0, y: 0, z: 0, ry: 0, roll: 0, pitch: 0, sq: 0, bx: 0, bz: 0, tw: 0, lr: 0.42, lf: 0.05, rr: 0.42, rf: 0.05, hug: 0,
+  const REST_POSE = { x: 0, y: 0, z: 0, ry: 0, roll: 0, pitch: 0, sq: 0, bx: 0, bz: 0, tw: 0, lr: 0.8, lf: 0.06, rr: 0.8, rf: 0.06, hug: 0,
     f1x: 0, f1y: 0, f1z: 0, f1a: -0.62, f1p: 0, f2x: 0, f2y: 0, f2z: 0, f2a: 0.62, f2p: 0,
     eo: 1, ej: 0, es: 0, mc: 0.8, mo: 0, oo: 0, ck: 0.62, lx: 0, ly: 0, zoom: 1 };
   const MOODS = {
     idle: {},
-    joy: { eo: 0, ej: 1, mc: 1.15, ck: 0.95, lr: 0.6, rr: 0.6 },
+    joy: { eo: 0, ej: 1, mc: 1.15, ck: 0.95, lr: 1.0, rr: 1.0 },
     cheer: { eo: 0, ej: 1, mo: 1, ck: 1, lr: 2.35, rr: 2.35 },
     love: { eo: 0, ej: 1, mc: 1.1, ck: 1, hug: 1 },
     calm: { eo: 0.82, mc: 0.62, ck: 0.7, hug: 0.35 },
-    sleep: { eo: 0, es: 1, mc: 0, oo: 0.42, ck: 0.7, lr: 0.16, rr: 0.16, bz: 0.13, bx: 0.07, roll: 0.02, ly: -0.012 },
+    sleep: { eo: 0, es: 1, mc: 0, oo: 0.42, ck: 0.7, lr: 0.62, rr: 0.62, bz: 0.13, bx: 0.07, roll: 0.02, ly: -0.012 },
   };
   const KEYS = Object.keys(REST_POSE);
   let mood = 'idle', M0 = Object.assign({}, REST_POSE); // настроение плавно переходит
@@ -499,11 +551,13 @@ void main(){
   // ---------- физика ----------
   const spring = (v) => ({ x: v || 0, v: 0 });
   const step = (s, to, k, d, dt) => { s.v += ((to - s.x) * k - s.v * d) * dt; s.x += s.v * dt; };
-  let sq, bX, bZ, tW, dent, T, prev, tails, parts, clockIdle, blink, seed;
+  let sq, bX, bZ, tW, dent, sF, sT, sX, sZ, bW, T, // s* — юбка: взлёт, скрутка, снос; bW — бант
+    prev, tails, parts, clockIdle, blink, seed;
   const PMAX = 90, SNOW = 24;
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // свои случайные: сцена заставки повторяется
   function reset() {
     sq = spring(); bX = spring(); bZ = spring(); tW = spring(); dent = spring(); dent.p = [0, 0, BR]; dent.n = [0, 0, -1]; dent.on = 0;
+    sF = spring(); sT = spring(); sX = spring(); sZ = spring(); bW = spring();
     T = 0; prev = null; parts = []; clockIdle = 0; blink = { at: 1.6, t: -1 }; seed = 20261222;
     act = null; queue = []; scripted = null; fade = null; tails = null; camZ = 1;
   }
@@ -581,18 +635,23 @@ void main(){
       if (k <= 0) fade = null; else for (const q of KEYS) P[q] += (fade.from[q] - P[q]) * k;
     }
     const room = host ? Math.min(host.oy / host.px, host.o.roof || 9) : 9, h = act && ACTS[act.k].h || 0;
-    camZ += ((h ? Math.min(1, room / (2.36 + h)) : 1) - camZ) * (1 - Math.exp(-dt * 9));
+    camZ += ((h ? Math.min(1, room / (2.42 + h)) : 1) - camZ) * (1 - Math.exp(-dt * 9));
     // инерция: ускорение фигуры гнёт и сжимает мягкое тело
+    let lift = 0;
     if (prev) {
       const vx = (P.x - prev.x) / dt, vy = (P.y - prev.y) / dt, vz = (P.z - prev.z) / dt, w = (P.ry - prev.ry) / dt;
       const ax = clamp((vx - prev.vx) / dt, -40, 40), ay = clamp((vy - prev.vy) / dt, -60, 90), az = clamp((vz - prev.vz) / dt, -40, 40), aw = clamp((w - prev.w) / dt, -160, 160);
       const c = Math.cos(P.ry), s = Math.sin(P.ry);
       bX.v -= (ax * c - az * s) * 1.5 * dt; bZ.v -= (ax * s + az * c) * 1.5 * dt; sq.v -= ay * 0.55 * dt; tW.v -= aw * 0.12 * dt;
+      sX.v -= (ax * c - az * s) * 0.9 * dt; sZ.v -= (ax * s + az * c) * 0.9 * dt; sT.v -= aw * 0.16 * dt; bW.v -= ay * 0.5 * dt;
+      lift = Math.min(0.5, clamp(w * w * 0.0022, 0, 0.42) + clamp(-vy * 0.12, -0.12, 0.3));
       prev.vx = vx; prev.vy = vy; prev.vz = vz; prev.w = w;
     } else prev = { vx: 0, vy: 0, vz: 0, w: 0 };
     prev.x = P.x; prev.y = P.y; prev.z = P.z; prev.ry = P.ry;
     step(sq, P.sq - 0.09 * dent.on, 210, 10.5, dt); step(bX, P.bx, 120, 8.5, dt); step(bZ, P.bz, 120, 8.5, dt); step(tW, P.tw, 150, 9, dt);
     step(dent, dent.on ? 0.17 : 0, dent.on ? 260 : 190, dent.on ? 22 : 7.5, dt);
+    step(sF, lift, 130, 9.5, dt); step(sT, 0, 70, 6.5, dt); step(sX, bX.x * 0.12, 95, 6.5, dt); step(sZ, bZ.x * 0.12, 95, 6.5, dt); step(bW, 0, 230, 9, dt);
+    sF.x = clamp(sF.x, -0.18, 0.62); sT.x = clamp(sT.x, -0.5, 0.5); sX.x = clamp(sX.x, -0.075, 0.075); sZ.x = clamp(sZ.x, -0.075, 0.075); bW.x = clamp(bW.x, -0.5, 0.5);
     sq.x = clamp(sq.x, -0.34, 0.26); bX.x = clamp(bX.x, -0.55, 0.55); bZ.x = clamp(bZ.x, -0.5, 0.5); tW.x = clamp(tW.x, -0.8, 0.8);
     RM = rootMatrix(P);
     scarfStep(dt);
@@ -626,8 +685,8 @@ void main(){
         for (let i = 1; i < NL; i++) { // не проваливается в тело и лёд
           const B = t.q[i].p, ab = [axisB[0] - axisA[0], axisB[1] - axisA[1], axisB[2] - axisA[2]], L2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
           const h = clamp(((B[0] - axisA[0]) * ab[0] + (B[1] - axisA[1]) * ab[1] + (B[2] - axisA[2]) * ab[2]) / L2, -0.25, 1);
-          const cx = axisA[0] + ab[0] * h, cz = axisA[2] + ab[2] * h, dx = B[0] - cx, dz = B[2] - cz, d = Math.hypot(dx, dz) || 1e-4, R1 = BR + 0.05 + k * 0.012 - sq.x * 0.25;
-          if (d < R1) { B[0] = cx + dx / d * R1; B[2] = cz + dz / d * R1; }
+          const cx = axisA[0] + ab[0] * h, cz = axisA[2] + ab[2] * h, dx = B[0] - cx, dz = B[2] - cz, d = Math.hypot(dx, dz) || 1e-4, yb = 0.05 + (SCARF - 0.05) * h, R1 = BR + 0.05 + k * 0.012 - sq.x * 0.25 + clamp((WAIST - yb) / (WAIST - HEM), 0, 1.1) * (SKIRT + 0.02 + Math.max(0, sF.x) * 0.24); // поверх юбки
+          if (d < R1) { const e = R1 / d - 1, O = t.q[i].o; B[0] += dx * e; B[2] += dz * e; O[0] += dx * e * 0.85; O[2] += dz * e * 0.85; } // отодвигаем вместе с прошлым местом: юбка не отшвыривает шарф
           if (B[1] < 0.05) B[1] = 0.05;
         }
       }
@@ -666,7 +725,7 @@ void main(){
   let host = null; // {frame, box, W, H, px: пикселей в единице, ox, oy: где лёд под Мелли, dpr}
   const TILT = 0.25, DIST = 9;
   // крупнее — но так, чтобы голова осталась в поле (лёд при этом чуть опускается)
-  const zoomOf = (h) => Math.min(P.zoom * camZ, Math.max(1, (h.oy / h.px - 0.9) / 1.2));
+  const zoomOf = (h) => Math.min(P.zoom * camZ, Math.max(1, (h.oy / h.px - 0.9) / 1.26));
   function camera(h) {
     const z = zoomOf(h), c = Math.cos(TILT), s = Math.sin(TILT), k = h.px * z, ax = h.ox / h.W * 2 - 1, ay = 1 - (h.oy + Math.max(0, z - 1) * h.px * 0.9) / h.H * 2, D = DIST;
     // вид: наклон вокруг начала координат; дальше — перспектива с центром в (ox, oy)
@@ -691,6 +750,7 @@ void main(){
     gl.uniformMatrix4fv(u.uP, false, cam);
     gl.uniform3f(u.uEye, 0, 1 + Math.sin(TILT) * DIST, Math.cos(TILT) * DIST);
     gl.uniform4f(u.uB, 1 + sq.x, bX.x, bZ.x, tW.x);
+    gl.uniform4f(u.uSk, sF.x, sT.x, sX.x, sZ.x); gl.uniform2f(u.uBw, bW.x, T * 5);
     gl.uniform4f(u.uPk, dent.p[0], dent.p[1], dent.p[2], dent.x); gl.uniform3f(u.uPn, dent.n[0], dent.n[1], dent.n[2]);
     gl.uniform4f(u.uF1, clamp(P.eo, 0, 1.2), clamp(P.ej, 0, 1), clamp(P.es, 0, 1), 0);
     gl.uniform4f(u.uF2, P.mc, clamp(P.mo, 0, 1), clamp(P.oo, 0, 1.6), 0);

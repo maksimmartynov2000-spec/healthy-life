@@ -68,8 +68,8 @@ async function shot(page, o) {
   if (what === 'all' || what === 'icons') {
     // крупно лицо и шарф: на экране «Домой» значок — около сантиметра
     for (const [file, size, k] of [['apple-touch-icon.png', 180, 1], ['icon-192.png', 192, 1], ['icon-512.png', 512, 1], ['icon-maskable-512.png', 512, 0.8]]) {
-      const S = 1024, px = 780 * k;
-      const url = await shot(page, { mood: 'joy', W: S, H: S, px, ox: S * 0.5, oy: S * 0.5 + 1.36 * px, k: size / S, type: 'image/png',
+      const S = 1024, px = 735 * k;
+      const url = await shot(page, { mood: 'joy', W: S, H: S, px, ox: S * 0.5, oy: S * 0.5 + 1.43 * px, k: size / S, type: 'image/png',
         bg: [[0.32, 0, 1.15, [[0, '#8069DA'], [0.45, '#4A3A94'], [1, '#1F1840']]], [0.5, 0.5, 0.52, [[0, 'rgba(255,214,240,.34)'], [1, 'rgba(255,214,240,0)']]]] });
       fs.writeFileSync(path.join(ROOT, file), Buffer.from(url.split(',')[1], 'base64'));
       console.log(file, size);
