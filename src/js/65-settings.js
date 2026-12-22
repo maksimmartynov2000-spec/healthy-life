@@ -158,7 +158,7 @@ function factorSheet(id) {
         + '<div class="fgroup"><label class="flab">Группа</label><div class="chips">'
         + [['', 'Без группы']].concat(groups.map((x) => [x, x]), [['+', 'Новая…']]).map(([v, t]) => '<button type="button" class="chip' + (norm(v) === norm(form.group) ? ' on' : '') + '" data-a="fx-group" data-v="' + esc(v) + '">' + esc(t) + '</button>').join('') + '</div>'
         + (form.group === '+' ? '<input type="text" class="inp gname" data-f="gname" value="' + esc(form.gname) + '" placeholder="Название группы" maxlength="30" autocomplete="off" autocapitalize="sentences" data-enter="fx-save" aria-label="Название группы">' : '') + '</div>'
-        + (id ? '<button type="button" class="btn wide danger" data-a="fx-del">' + icon('trash') + 'Убрать из списка</button><p class="hint">Отметки в прошлых днях сохранятся: фактор можно вернуть кнопкой «Отменить».</p>' : '');
+        + (id ? '<button type="button" class="btn wide danger" data-a="fx-del">' + icon('trash') + 'Убрать из списка</button><p class="hint">Отметки в прошлых днях сохранятся: добавишь фактор с тем же названием — они вернутся.</p>' : '');
     },
     foot: () => '<button type="button" class="btn wide pri" data-a="fx-save">' + (id ? 'Сохранить' : 'Добавить') + '</button>',
   });

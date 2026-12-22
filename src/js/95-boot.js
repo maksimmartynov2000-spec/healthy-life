@@ -8,14 +8,22 @@ Splash.after(() => setTimeout(nightAsk, 450));
 Splash.after(() => setTimeout(() => Cloud.tick(), 1500));
 
 // ---------- смена дня ----------
-let lastDay = todayStr(); // какой день был, когда экран рисовали
+const AWAY_MS = 3 * 3600000; // не было дольше — открываем сегодняшний день, а не тот, который смотрели в прошлый раз
+let awayAt = 0;
 function wake() {
-  if (todayStr() !== lastDay) { lastDay = todayStr(); if (!SHEETS.length && started()) { noteFlush(); render(); } }
+  syncDoc();
+  if (noteBusy()) return; // пишет заметку — не перебиваем; новый день откроем, когда допишет
+  const back = awayAt && now().getTime() - awayAt > AWAY_MS && VIEW.tday;
+  if (started() && !SHEETS.length && (todayStr() !== DRAWN || back)) {
+    if (back) { setDay(todayStr()); if (TAB === 'today') window.scrollTo(0, 0); }
+    render();
+  }
+  awayAt = 0;
   if (!Splash.on) { nightAsk(); Cloud.tick(); }
 }
 window.addEventListener('online', () => { if (!Splash.on) Cloud.tick(true); });
 setInterval(() => { if (document.visibilityState === 'visible') wake(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); else awayAt = now().getTime(); });
 window.addEventListener('pageshow', (e) => { if (e.persisted) wake(); });
 // экран повернули или окно растянули — «Сегодня» перестраивается в одну или две колонки стилями, рисовать заново не нужно
 

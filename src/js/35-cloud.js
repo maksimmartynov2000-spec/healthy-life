@@ -41,6 +41,8 @@ const Cloud = (() => {
       r = await fetch(API + path, { method: opt.method || 'GET', headers, body: opt.body, cache: 'no-store', signal: ctl ? ctl.signal : undefined });
     } catch (e) { throw new CloudError('net'); } finally { clearTimeout(tm); }
     if (r.status === 401) throw new CloudError('auth');
+    // слишком много запросов — это не про ключ: повторим позже
+    if (r.status === 429 || (r.status === 403 && (r.headers.get('retry-after') || r.headers.get('x-ratelimit-remaining') === '0'))) throw new CloudError('fail');
     return r;
   }
   // подходит ли ключ и видит ли он хранилище

@@ -6,9 +6,13 @@ const ACT = {};      // имя действия (data-a) → обработчи�
 const AFTER = [];    // что сделать сразу после перерисовки экрана
 const TABS = [['today', 'Сегодня', 'today'], ['cal', 'Календарь', 'calendar'], ['set', 'Настройки', 'gear']];
 let TOUCHED = 0;     // когда последний раз касались экрана (для самообновления)
+let DRAWN = '';      // какой день был «сегодня», когда рисовали экран: после полуночи, пока экран прежний, отметки идут в него
 
 function render() {
   const app = $('#app'), tabs = $('#tabs');
+  noteFlush(); // дописанное в заметке — сначала сохранить
+  DRAWN = todayStr();
+  if (VIEW.tday === DRAWN) VIEW.tday = '';
   if (!started()) {
     tabs.hidden = true;
     document.body.dataset.tab = 'intro';
@@ -81,16 +85,18 @@ function pgBuild(z, targets) {
       let p = out.find((x) => x.el === el);
       if (!p) { p = { el, w: pg.clientWidth, nb: {} }; out.push(p); }
       const t = document.createElement('div');
-      t.innerHTML = html;
-      const nb = t.firstElementChild;
-      nb.removeAttribute('id');
-      for (const x of nb.querySelectorAll('[id]')) if (!x.closest('svg')) x.removeAttribute('id'); // у рисунков номера градиентов свои — их не трогаем
-      nb.classList.add('pg-nb');
-      nb.setAttribute('aria-hidden', 'true');
-      nb.inert = true;
-      nb.style.cssText = 'position:absolute;top:' + el.offsetTop + 'px;left:' + (el.offsetLeft + dir * p.w) + 'px;width:' + el.offsetWidth + 'px;margin:0';
-      pg.appendChild(nb);
-      p.nb[dir] = nb;
+      t.innerHTML = nb(html); // как в render(): иначе после листания строки переносились бы по-другому
+      const nx = t.firstElementChild;
+      nx.removeAttribute('id');
+      for (const x of nx.querySelectorAll('[id]')) if (!x.closest('svg')) x.removeAttribute('id'); // у рисунков номера градиентов свои — их не трогаем
+      nx.classList.add('pg-nb');
+      nx.setAttribute('aria-hidden', 'true');
+      nx.inert = true;
+      nx.style.cssText = 'position:absolute;top:' + el.offsetTop + 'px;left:' + (el.offsetLeft + dir * p.w) + 'px;width:' + el.offsetWidth + 'px;margin:0';
+      pg.appendChild(nx);
+      p.nb[dir] = nx;
+      const note = $('textarea', nx);
+      if (note && note.value) noteFit(note); // длинная заметка соседнего дня — сразу в полный рост
     }
   }
   return out;
@@ -247,7 +253,10 @@ function closeSheet(all) {
   sh.el.style.pointerEvents = 'none';
   setTimeout(() => sh.el.remove(), REDUCED() ? 0 : 340);
   if (sh.opts.onClose) sh.opts.onClose();
-  if (!SHEETS.length) document.documentElement.classList.remove('lock');
+  if (!SHEETS.length) {
+    document.documentElement.classList.remove('lock');
+    if (started() && todayStr() !== DRAWN) setTimeout(wake, 0); // пока окно было открыто, наступил новый день
+  }
   toastPlace();
   if (all && SHEETS.length) closeSheet(true);
 }
@@ -323,6 +332,8 @@ function toast(text, o) {
   clearTimeout(toastTm);
   toastTm = setTimeout(() => el.classList.remove('on'), o && o.undo ? 6000 : (o && o.ms) || 3200);
 }
+// убрать сообщение с «Отменить», когда отменять уже нечего
+function toastUndoOff() { const el = $('#toast'); if (el.classList.contains('act')) el.classList.remove('on'); }
 ACT.undo = () => { $('#toast').classList.remove('on'); undoLast(); };
 
 // ---------- нажатия и поля ----------
@@ -335,6 +346,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('pointerdown', () => { TOUCHED = Date.now(); }, { passive: true });
 document.addEventListener('keydown', (e) => {
   TOUCHED = Date.now();
+  if ($('.mile')) { if (e.key === 'Escape') Cheer.closeMile(); if (e.key === 'Escape' || e.key.startsWith('Arrow')) return; } // окно серии: дни под ним не листаются
   if (e.key === 'Escape' && SHEETS.length) { closeSheet(); return; }
   const t = e.target;
   if (e.key === 'Enter' && t.matches && t.matches('input[data-enter]')) { e.preventDefault(); const fn = ACT[t.dataset.enter]; t.blur(); if (fn) fn(t, e); return; }
