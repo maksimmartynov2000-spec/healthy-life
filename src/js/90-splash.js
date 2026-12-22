@@ -3,6 +3,7 @@
 // касание сразу открывает приложение, раньше — ничего не делает. Без касания закрывается сама.
 // Сцена случайная, но не та же, что в прошлый раз (bal:splash); ?scene=1…6 — нужная.
 // При «уменьшении движения» — сразу последний кадр. После самообновления (?v=) заставки нет.
+// Сцена начинается не сразу: сначала рисуется приложение и телефон собирает 3D (begin), пока на экране — небо и название.
 // Для проверок: ?splash=0 или window.__noSplash — без заставки; __splash.seek(мс) — кадр на нужной секунде.
 //
 // Поле сцены — 300 × 260 условных единиц (--u пикселей в единице, считает layout под экран): всё внутри задано в них,
@@ -125,7 +126,9 @@ const Splash = (() => {
     const kf = [];
     if (frames[0][0] > 0) kf.push(Object.assign({ offset: 0 }, frames[0][1]));
     for (const [t, p, ez] of frames) kf.push(Object.assign({ offset: Math.min(1, t / T) }, p, ez ? { easing: ez } : null));
-    anims.push(node.animate(kf, { duration: T * 1000, fill: 'both' }));
+    const a = node.animate(kf, { duration: T * 1000, fill: 'both' });
+    a.pause(); // все пойдут вместе, когда сцена начнётся
+    anims.push(a);
   }
   const OUT = { opacity: 0, transform: 'scale(.4)' }, IN = { opacity: 1, transform: 'none' }, BOUNCE = 'cubic-bezier(.3, 1.6, .5, 1)';
   const pop = (node, t) => track(node, [[t, OUT, BOUNCE], [t + 0.45, IN]]);
@@ -151,8 +154,6 @@ const Splash = (() => {
       track(n, [[t, { opacity: 0, strokeDashoffset: L }], [t + 0.01, { opacity: 1, strokeDashoffset: L }, 'cubic-bezier(.45, .05, .35, 1)'], [t + dur, { opacity: 1, strokeDashoffset: 0 }]]);
     }
     for (const n of $$('[data-h]', stage)) { const t = +n.dataset.h; track(n, [[t - 0.06, { opacity: 0 }], [t + 0.1, { opacity: 1 }]]); }
-    // название и подпись
-    if (!still) fade($('.sp-foot', el), 0.15); // название, подпись и полоса — одним блоком
   }
 
   // ---------- размер под экран ----------
@@ -174,7 +175,28 @@ const Splash = (() => {
 
   // ---------- запуск и конец ----------
   let done = off, ready = false, can = false, after = [], scene = 0, ice = null; // ice — поле Мелли, пока она на заставке
-  const t0 = Date.now();
+  const L0 = Date.now(), WARM_MS = 1800; // L0 — страница открылась; дольше WARM_MS начала сцены не ждём
+  let t0 = 0; // когда началась сцена (performance.now)
+  function begin() {
+    if (t0 || done) return;
+    t0 = performance.now();
+    el.classList.add('go');
+    for (const a of anims) a.play();
+    if (ice) {
+      Zef.begin(t0);
+      const fb = () => { if (ice && !ice.classList.contains('live')) ice.classList.add('fb'); };
+      if (Zef.dead) fb(); else setTimeout(fb, 2000); // нет 3D или телефон долго собирает — картинка
+    }
+  }
+  // приложение нарисовано, 3D собрано и кадры пошли ровно — начинаем
+  let pl = 0, was = 0, even = 0;
+  function warm(now) {
+    if (t0 || done) return;
+    even = pl && evenFrame(now - pl, was) ? even + 1 : 0;
+    was = pl ? now - pl : 0; pl = now;
+    if ((ready && even >= 2 && (Zef.dead || (ice ? Zef.steady : Zef.hot || !Zef.at))) || Date.now() - L0 > WARM_MS) begin();
+    else requestAnimationFrame(warm);
+  }
   function finish() {
     if (done) return;
     done = true;
@@ -187,9 +209,9 @@ const Splash = (() => {
   }
   function tick() {
     if (done) return;
-    const t = Date.now() - t0;
+    const t = t0 ? performance.now() - t0 : 0;
     if (ready && t >= HINT_MS && !can) { can = true; el.classList.add('can'); }
-    if ((ready && t >= MS) || t >= MAX_MS) { finish(); return; }
+    if ((ready && t >= MS) || Date.now() - L0 >= MAX_MS) { finish(); return; }
     setTimeout(tick, 100);
   }
   // пока заставка на экране, клавиши до приложения не доходят; Enter и пробел — как касание
@@ -201,7 +223,7 @@ const Splash = (() => {
   // время Мелли — то же, что у сцены
   function melStart() {
     const S = SCENES[scene - 1];
-    if (!Zef.mount($('.zef', ice), { mood: 'idle', idle: false, t0, roof: S.roof })) return false;
+    if (!Zef.mount($('.zef', ice), { mood: 'idle', idle: false, wait: true, hide: true, roof: S.roof })) return false;
     Zef.script(S.play);
     return true;
   }
@@ -222,10 +244,8 @@ const Splash = (() => {
     layout();
     animate($('.sp-stage', el));
     ice = $('.sp-ice', el);
-    if (ice) {
-      const fb = () => { if (ice && !ice.classList.contains('live')) ice.classList.add('fb'); };
-      if (!melStart()) fb(); else setTimeout(fb, 3000); // нет 3D или телефон долго собирает — картинка
-    }
+    if (ice) melStart();
+    if (still) begin(); else requestAnimationFrame(warm);
     window.addEventListener('resize', layout);
     el.addEventListener('click', () => { if (can) finish(); });
     document.addEventListener('keydown', onKey, true);
@@ -236,12 +256,14 @@ const Splash = (() => {
     get can() { return can; },
     get scene() { return scene; },
     get pet() { return !!ice; },
+    get t0() { return t0; },
     names: SCENES.map((s) => s.name),
     ready() { ready = true; },
     after(fn) { if (done) fn(); else after.push(fn); },
     finish,
     // для проверок: остановить сцену на нужной миллисекунде
     seek(ms) {
+      begin();
       if (ice && !still) {
         if (Zef.stats().T > ms / 1000 || !Zef.held) melStart();
         Zef.seek(ms / 1000);

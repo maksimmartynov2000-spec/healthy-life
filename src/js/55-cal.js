@@ -1,6 +1,6 @@
 // Экран «Календарь»: один сплошной лист, прокручивается вверх и вниз, как обычная страница.
-// Лист сразу на 20 лет в обе стороны, но дни рисуются только у месяцев возле экрана (calFill): у остальных — название
-// и место точной высоты. Поэтому открывается мгновенно, при прокрутке ничего не прыгает и не сбивается.
+// Лист сразу на 20 лет в обе стороны, но название и дни рисуются только у месяцев возле экрана (calFill): у остальных —
+// пустое место точной высоты. Поэтому открывается мгновенно, при прокрутке ничего не прыгает и не сбивается.
 // У каждого дня кружок из двух половинок: левая — питание, правая — спорт (сиреневая — день отдыха).
 // Два вида — «Месяц» и «Год» (год в кружках). «Выбрать фактор» подсвечивает дни, где он отмечен, остальные гаснут.
 // Шапка закреплена и при прокрутке не меняется. Ушли от сегодняшнего месяца — появляется «К сегодняшнему дню».
@@ -39,24 +39,24 @@ function dayLabel(d, x) {
   return s;
 }
 const calWeeks = (ym) => Math.ceil((Core.weekday(monthStart(ym)) + Core.monthLen(ym)) / 7);
-// лист месяцев: названия и пустые места; дни допишет calFill
+// лист месяцев: пустые места; названия и дни допишет calFill
 function calMonths() {
-  const now = todayStr().slice(0, 7), y0 = calYear0();
+  const y0 = calYear0();
   let h = '';
   for (let y = y0; y <= y0 + 2 * CAL_YEARS; y++) {
     for (let mo = 1; mo <= 12; mo++) {
       const ym = y + '-' + String(mo).padStart(2, '0');
-      h += '<section class="cal-m w' + calWeeks(ym) + '" data-m="' + ym + '"><h2 class="cal-mh' + (ym === now ? ' cur' : '') + '">' + Core.MONTHS[mo - 1]
-        + (y !== +now.slice(0, 4) ? ' <small>' + y + '</small>' : '') + '</h2></section>';
+      h += '<section class="cal-m w' + calWeeks(ym) + '" data-m="' + ym + '"></section>';
     }
   }
   return h;
 }
 // дни месяца, крупно
 function monthDays(ym) {
-  const today = todayStr(), open = shownDay(), f = calFactor();
+  const today = todayStr(), now = today.slice(0, 7), open = shownDay(), f = calFactor();
   const first = monthStart(ym), lead = Core.weekday(first), len = Core.monthLen(ym);
-  let h = wdRow('in') + '<div class="cal-g">';
+  let h = '<h2 class="cal-mh' + (ym === now ? ' cur' : '') + '">' + Core.MONTHS[+ym.slice(5) - 1] + (ym.slice(0, 4) !== now.slice(0, 4) ? ' <small>' + ym.slice(0, 4) + '</small>' : '') + '</h2>'
+    + wdRow('in') + '<div class="cal-g">';
   for (let i = 0; i < lead; i++) h += '<span class="cd blank"></span>';
   for (let i = 0; i < len; i++) {
     const d = Core.addDays(first, i), x = DOC.days[d], fut = d > today, lv = f && x && x.f[f.id] ? x.f[f.id] : 0;
@@ -67,15 +67,15 @@ function monthDays(ym) {
 }
 // лист годов: по 12 маленьких месяцев
 function calYears() {
-  const now = todayStr().slice(0, 4), y0 = calYear0();
+  const y0 = calYear0();
   let h = '';
-  for (let y = y0; y <= y0 + 2 * CAL_YEARS; y++) h += '<section class="cal-y w5" data-m="' + y + '-01"><h2 class="cal-yh' + (y === +now ? ' cur' : '') + '">' + y + '</h2></section>';
+  for (let y = y0; y <= y0 + 2 * CAL_YEARS; y++) h += '<section class="cal-y w5" data-m="' + y + '-01"></section>';
   return h;
 }
 // месяцы года; день — один кружок, две половинки нарисованы фоном (в году их 365 — так втрое легче)
 function yearMonths(y) {
   const today = todayStr(), now = today.slice(0, 7), f = calFactor();
-  let h = '<div class="cal-yg">';
+  let h = '<h2 class="cal-yh' + (y === +now.slice(0, 4) ? ' cur' : '') + '">' + y + '</h2><div class="cal-yg">';
   for (let mo = 1; mo <= 12; mo++) {
     const ym = y + '-' + String(mo).padStart(2, '0'), first = monthStart(ym), lead = Core.weekday(first), len = Core.monthLen(ym);
     h += '<button type="button" class="ym' + (ym === now ? ' cur' : '') + '" data-a="cal-month" data-m="' + ym + '" aria-label="' + Core.MONTHS[mo - 1] + ' ' + y + '"><b>' + Core.MONTHS[mo - 1] + '</b><span class="mg">';
@@ -200,8 +200,9 @@ function calSwitch(mode, ym) {
   store.set('calmode', mode);
   CAL.jump = true;
   render();
-  const c = $('#cal');
-  if (c && c.animate && !REDUCED()) c.animate([{ opacity: 0, transform: 'scale(.985)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, .8, .25, 1)' });
+  if (REDUCED()) return;
+  const y = window.scrollY, H = window.innerHeight; // только то, что на экране: весь лист — 40 лет, двигать его целиком телефону тяжело
+  for (const [top, , h, sec] of CAL.tops) if (sec.animate && top + h > y && top < y + H) sec.animate([{ opacity: 0, transform: 'translate3d(0,8px,0)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, .8, .25, 1)' });
 }
 ACT['cal-mode'] = (el) => { if (el.dataset.id !== calMode()) calSwitch(el.dataset.id); };
 ACT['cal-month'] = (el) => calSwitch('m', el.dataset.m);

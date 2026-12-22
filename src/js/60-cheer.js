@@ -134,7 +134,7 @@ const Cheer = (() => {
     const text = phrase(kind, d !== todayStr());
     const mood = rest ? 'joy' : v >= 8 ? 'cheer' : v >= 5 ? 'happy' : 'love';
     if (text) say(text, d, mood);
-    if (el && !mile) { const [x, y] = centerOf(el); burst(x, y, rest ? 'spark' : v >= 8 ? 'confetti' : v >= 5 ? 'spark' : 'heart'); }
+    if (el && !mile) { const [x, y] = centerOf(el); requestAnimationFrame(() => burst(x, y, rest ? 'spark' : v >= 8 ? 'confetti' : v >= 5 ? 'spark' : 'heart')); } // искры — следующим кадром: касание отвечает сразу
   }
   return { score, burst, island, mileShow, closeMile };
 })();

@@ -9,6 +9,9 @@ const nbText = (t) => t.replace(/ — /g, '\u00A0— ').replace(/(\d) (?=[а-я�
 const nb = (s) => String(s).replace(/<textarea[^]*?<\/textarea|(^|>)([^<]+)/g, (m, a, t) => (t === undefined ? m : a + nbText(t)));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// кадры идут ровно: d — сколько длился этот, was — прошлый. В режиме энергосбережения iPhone рисует 30 кадров в секунду — это тоже ровно
+const evenFrame = (d, was) => d < 25 || (d < 45 && Math.abs(d - was) < 7);
+
 const store = {
   get(k, def) {
     try { const v = localStorage.getItem('bal:' + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }

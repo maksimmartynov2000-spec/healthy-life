@@ -45,6 +45,7 @@ async function shot(page, o) {
 (async () => {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: 1300, height: 1300 }, deviceScaleFactor: 1 });
+  await page.addInitScript(() => { window.__noFit = true; }); // снимаем во всю чёткость: подбор числа точек — только для телефона
   page.on('pageerror', (e) => { console.error(e.message); process.exitCode = 1; });
   await page.setContent('<body style="margin:0"></body>');
   await page.evaluate((s) => {

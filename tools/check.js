@@ -74,6 +74,25 @@ let browser, browserGl, URL0;
 
 const allErrs = [];
 // открыть приложение: o = {doc, started, now, reduced, mouse, sw, keys: {ключ: значение}, tag}
+// видеокарта-заглушка «как на телефоне»: программа собирается link мс, первый рисунок каждой программой и в каждом
+// состоянии — ещё first мс, любой кадр — draw мс (ждём его в readPixels). Что и когда нарисовано впервые — в __gl.first
+function slowGl(o) {
+  const busy = (ms) => { const t = performance.now(); while (performance.now() - t < ms); };
+  const seen = new Set(), G = window.__gl = { first: [], frames: 0, clears: 0 };
+  let id = 1, prog = 0, mask = '';
+  const fns = {
+    createShader: () => ({}), createProgram: () => ({ id: id++ }), createBuffer: () => ({}), createVertexArray: () => ({ id: id++ }), getShaderInfoLog: () => '', getProgramInfoLog: () => '',
+    isContextLost: () => false, getExtension: () => null, getError: () => 0, getUniformLocation: (p, k) => ({ k }),
+    getProgramParameter(p) { if (!p.ok) { p.ok = 1; busy(o.link || 0); } return true; },
+    useProgram(p) { prog = p && p.id; }, colorMask(a) { mask = a ? 1 : 0; }, clear() { G.clears++; },
+    draw() { const k = prog + ':' + mask; if (!seen.has(k)) { seen.add(k); G.first.push(performance.now()); busy(o.first || 0); } },
+    drawElements() { fns.draw(); }, drawArrays() { fns.draw(); }, readPixels() { busy(o.draw || 0); },
+  };
+  const gl = new Proxy(fns, { get: (t, k) => (k in t ? t[k] : typeof k === 'string' && /^[A-Z_0-9]+$/.test(k) ? k.length * 7 + k.charCodeAt(0) : () => ({})) });
+  const get = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === 'webgl2' ? gl : get.call(this, k, ...a); };
+}
+
 async function open(size, o) {
   o = o || {};
   const [w, h] = size;
@@ -91,7 +110,8 @@ async function open(size, o) {
   await page.addInitScript((a) => {
     window.__now = a.now;
     if (!a.sw) window.__noSw = true;
-    if (!a.gl) window.__noGl = true; else window.__zefKeep = true;
+    if (!a.gl && !a.fake) window.__noGl = true; else window.__zefKeep = true;
+    if (a.gl) window.__noFit = true; // рисует процессор — подбор числа точек под телефон тут ни к чему
     if (!a.splash) window.__noSplash = true;
     if (!localStorage.getItem('chk:seeded')) {
       localStorage.setItem('chk:seeded', '1');
@@ -99,7 +119,8 @@ async function open(size, o) {
       if (a.started) localStorage.setItem('bal:started', '1');
       for (const k of Object.keys(a.keys || {})) localStorage.setItem('bal:' + k, JSON.stringify(a.keys[k]));
     }
-  }, { now: o.now === undefined ? NOW : o.now, sw: !!o.sw, gl: !!o.gl, splash: !!o.splash, doc: o.doc || null, started: o.started !== false && (o.started || !!o.doc), keys: o.keys || null });
+  }, { now: o.now === undefined ? NOW : o.now, sw: !!o.sw, gl: !!o.gl, fake: !!o.fake, splash: !!o.splash, doc: o.doc || null, started: o.started !== false && (o.started || !!o.doc), keys: o.keys || null });
+  if (o.fake) { await page.addInitScript(slowGl, o.fake); await page.addInitScript(o.probe || (() => {})); }
   await page.goto(o.url || URL0);
   await page.waitForTimeout(250);
   const cdp = o.mouse ? null : await ctx.newCDPSession(page);
@@ -1337,7 +1358,8 @@ async function splash() {
   T = await open([393, 852], { doc: demo(10, NOW), splash: true, tag: 'заставка загрузка' }); P = T.page;
   await P.addInitScript(() => { window.__holdSplash = true; });
   await P.reload();
-  await until(P, 5600);
+  await P.waitForFunction(() => window.__splash.t0 && performance.now() - window.__splash.t0 > 5600); // секунды — от начала движения
+  ok(await P.evaluate(() => window.__splash.t0 < 3500), 'приложение грузится долго — сцена всё равно началась', String(await P.evaluate(() => Math.round(window.__splash.t0))));
   await P.touchscreen.tap(196, 400); await P.waitForTimeout(120);
   ok(await on(P) && await P.evaluate(() => !window.__splash.can), 'пока приложение не загрузилось, «Коснитесь» нет и касание не действует');
   await P.evaluate(() => window.__splash.ready());
@@ -2033,6 +2055,69 @@ async function edges() {
   await T.close();
 }
 
+// ======================================================================================================
+// Первые кадры: пока телефон собирает 3D и рисует приложение, ничего не движется; потом всё начинается вместе, без скачков.
+// Секунды здесь не меряются (машина может быть занята) — только порядок и шаг времени от кадра к кадру.
+async function firstFrames() {
+  console.log('Первые кадры:');
+  // каждый кадр: когда, время Мелли, время сцены, открыта ли сцена
+  const probe = () => {
+    window.__fr = [];
+    const f = () => {
+      const z = window.Zef0 && window.Zef0(), a = document.querySelector('#splash [data-f], #splash [data-p]'), x = a && a.getAnimations()[0], bar = document.querySelector('.sp-bar i'), y = bar && bar.getAnimations()[0];
+      window.__fr.push([performance.now(), z ? z.T : 0, x ? +x.currentTime || 0 : 0, y ? +y.currentTime || 0 : 0, window.__splash ? window.__splash.t0 : 0]);
+      requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+    window.Zef0 = () => { try { return Zef.stats(); } catch (e) { return null; } };
+  };
+  const PHONE_GL = { link: 45, first: 35, draw: 2 };
+  for (const n of [1, 2, 3, 4, 5, 6]) {
+    const T = await open(PHONE, { doc: demo(30, NOW), splash: true, fake: PHONE_GL, probe, url: URL0 + '?scene=' + n, tag: 'первые кадры ' + n }), P = T.page;
+    await P.waitForFunction(() => window.__splash.t0 && performance.now() - window.__splash.t0 > 1500);
+    const r = await P.evaluate(() => {
+      const t0 = window.__splash.t0, F = window.__fr, step = [];
+      for (let i = 1; i < F.length; i++) if (F[i][0] > t0 + 1) step.push((F[i][1] - F[i - 1][1]) * 1000 - (F[i][0] - F[i - 1][0]) * 1.7);
+      return { t0: Math.round(t0), early: F.filter((x) => x[0] < t0 && (x[1] > 0 && !window.__splash.pet ? 0 : x[1] > 0 || x[2] > 0 || x[3] > 0)).length, late: window.__gl.first.filter((t) => t > t0).length, first: window.__gl.first.length, jump: Math.round(Math.max(...step)),
+        run: F[F.length - 1][2] > 500 && F[F.length - 1][3] > 500, pet: window.__splash.pet, T: F[F.length - 1][1], behind: Math.round((F[F.length - 1][0] - t0) - F[F.length - 1][1] * 1000) };
+    });
+    ok(r.early === 0 && r.run, 'сцена ' + n + ': до начала ничего не движется, потом всё идёт', JSON.stringify(r));
+    ok(r.first >= 3 && r.late === 0, 'сцена ' + n + ': 3D собрано до начала — в движении ничего не рисуется впервые', JSON.stringify(r));
+    if (r.pet) ok(r.jump < 25 && Math.abs(r.behind) < 250, 'сцена ' + n + ': время Мелли идёт без скачков и вместе со сценой', JSON.stringify(r));
+    await T.close();
+  }
+  // режим энергосбережения iPhone: 30 кадров в секунду — это тоже ровно, и спокойная Мелли не становится вдвое реже
+  const slowRaf = () => {
+    const raf = window.requestAnimationFrame.bind(window);
+    let q = [], odd = false;
+    const beat = (t) => { odd = !odd; if (odd) { const l = q; q = []; for (const [, f] of l) f(t); } raf(beat); };
+    raf(beat);
+    let id = 1;
+    window.requestAnimationFrame = (f) => { q.push([++id, f]); return id; };
+    window.cancelAnimationFrame = (i) => { q = q.filter((x) => x[0] !== i); };
+    window.__ticks = 0; const c = () => { window.__ticks++; window.requestAnimationFrame(c); }; window.requestAnimationFrame(c);
+  };
+  let T = await open(PHONE, { doc: demo(30, NOW), fake: PHONE_GL, probe: slowRaf, tag: 'энергосбережение' }), P = T.page;
+  await P.waitForFunction(() => Zef.live && Zef.steady && !Zef.act && Zef.stats().T > 0.2 && Zef.stats().parts === 0);
+  const lp = await P.evaluate(async () => { const c0 = window.__gl.clears, k0 = window.__ticks; await new Promise((r) => setTimeout(r, 1000)); return [(window.__gl.clears - c0), window.__ticks - k0]; });
+  const per = await P.evaluate(() => { const c = window.__gl.clears; Zef.seek(1); const n = window.__gl.clears - c; Zef.run(); return n; }); // сколько очисток в одном кадре
+  ok(lp[0] / per > lp[1] * 0.8, 'энергосбережение: спокойная Мелли рисуется каждый кадр, а не через один', JSON.stringify([lp, per]));
+  await T.close();
+  // слабый телефон: кадр рисуется долго — точек меньше, рывков нет
+  const px = async (draw) => { const Q = await open(PHONE, { doc: demo(30, NOW), splash: true, fake: { draw }, url: URL0 + '?scene=3', tag: 'слабый телефон' }); const s = await Q.page.evaluate(() => { const z = Zef.stats(); return z.w * z.h; }); await Q.close(); return s; };
+  const [fast, slow] = [await px(1), await px(24)];
+  ok(fast > 100000 && slow <= Math.max(460000, fast * 0.5), 'телефон не успевает — точек меньше', fast + ' → ' + slow);
+  // «Год» и «Месяц»: проявляется только то, что на экране, а не весь лист на 40 лет
+  T = await open(PHONE, { doc: demo(400, NOW), tag: 'вид календаря' }); P = T.page;
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  for (const m of ['y', 'm']) {
+    const a = await P.evaluate((m) => { ACT['cal-mode'](document.querySelector('.seg [data-id="' + m + '"]')); return { all: document.querySelector('#cal').getAnimations().length, n: [...document.querySelectorAll('#cal section')].filter((s) => s.getAnimations().length).length, blank: [...document.querySelectorAll('#cal section')].filter((s) => { const r = s.getBoundingClientRect(); return r.bottom > 160 && r.top < innerHeight && !s.classList.contains('ok'); }).length }; }, m);
+    ok(!a.all && a.n >= 1 && a.n <= 5 && !a.blank, 'вид «' + (m === 'y' ? 'Год' : 'Месяц') + '»: движется только видимое (' + a.n + ')', JSON.stringify(a));
+    await P.waitForTimeout(350);
+  }
+  await T.close();
+}
+
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   URL0 = 'http://127.0.0.1:' + server.address().port + '/';
@@ -2047,6 +2132,7 @@ async function edges() {
   await run('scenes', scenarios);
   await run('edges', edges);
   await run('zef', zef);
+  await run('first', firstFrames);
   await run('sview', splashView);
   await run('splash', splash);
   await run('cloud', cloud);
