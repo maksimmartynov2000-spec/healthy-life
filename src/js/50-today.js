@@ -89,12 +89,15 @@ function sayOf(d, x) {
   const h = now().getHours();
   return h < 5 ? 'Уже поздно. Отметим день — и спать?' : h < 12 ? 'Доброе утро! Как настроение?' : h < 18 ? 'Привет! Как проходит день?' : 'Добрый вечер! Как прошёл день?';
 }
-const STARS = [[8, 18, 1], [17, 62, 0], [29, 12, 2], [44, 30, 0], [58, 10, 1], [70, 24, 2], [83, 58, 0], [93, 34, 1], [52, 78, 2], [36, 88, 0]];
+const STARS = [[7, 52, 1], [31, 40, 0], [40, 58, 2], [49, 34, 1], [57, 50, 0], [66, 36, 2], [75, 56, 1], [84, 30, 0], [96, 60, 2]];
+// небо над катком — по часам: утро, день, вечер с огоньками, ночь
+const skyOf = () => { const h = now().getHours(); return h < 5 || h >= 22 ? 't-night' : h < 9 ? 't-morn' : h < 17 ? 't-day' : 't-eve'; };
 function sceneHtml(d, x, fut) {
   const text = SAY && SAY.d === d ? SAY.text : sayOf(d, x);
-  return '<section class="scene" data-zefbox><div class="sky" aria-hidden="true">'
+  return '<section class="scene ' + skyOf() + '" data-zefbox><div class="sky" aria-hidden="true">'
     + STARS.map(([l, t, k]) => '<i class="star s' + k + '" style="left:' + l + '%;top:' + t + '%"></i>').join('')
     + '<svg class="moon" viewBox="0 0 40 40"><path d="M33 24.500A14.500 14.500 0 0 1 15.500 7 14.500 14.500 0 1 0 33 24.500z"/></svg></div>'
+    + '<div class="rink" aria-hidden="true"><i class="ln"></i><i class="gl"></i><i class="lw"><i class="lm a"></i><i class="lm b"></i></i></div>'
     + '<button type="button" class="pet" data-a="pet" aria-label="' + esc(DOC.pet.name) + '">' + Zef.html(moodOf(d, x)) + '</button>'
     + '<div class="say"><p id="say">' + esc(nb(text)) + '</p></div></section>';
 }
@@ -161,7 +164,7 @@ function sayFit() {
   const room = parseFloat(cs.minHeight) - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   if (b.offsetHeight > room) b.classList.add('sm');
   if (b.offsetHeight > room) { b.classList.remove('sm'); b.classList.add('xs'); }
-  sc.classList.toggle('nomoon', b.offsetTop < 46);
+  sc.classList.toggle('nomoon', b.offsetTop < 60);
 }
 AFTER.push(() => { if (TAB === 'today') sayFit(); });
 addEventListener('resize', () => { if (TAB === 'today') sayFit(); });
@@ -173,21 +176,18 @@ function petMood(mood, ms) {
   clearTimeout(moodTm);
   Zef.setStill(el, mood);
   if (Zef.at === el) Zef.mood(mood);
-  if (ms) moodTm = setTimeout(() => { const d = shownDay(); petMood(moodOf(d, Core.dayOf(DOC, d))); }, ms);
+  if (ms) moodTm = setTimeout(() => { const d = shownDay(), t = document.activeElement; petMood(t && t.id === 'note' && canEdit(d) ? 'watch' : moodOf(d, Core.dayOf(DOC, d))); }, ms);
 }
-ACT.pet = () => {
+ACT.pet = (el, e) => {
   const d = shownDay();
   if (d > todayStr()) { sayText('Тс-с… Я сплю. Приходи в этот день.', true); SAY = { d, text: 'Тс-с… Я сплю. Приходи в этот день.' }; return; }
-  const text = phrase('tap');
+  const kind = React.touch(e);
+  if (!kind) return;
+  const text = phrase(kind !== 'tapDizzy' && ++petN % 3 === 0 ? 'tap' : kind); // каждая третья фраза — не про касание, а просто тёплая
   SAY = { d, text };
   sayText(text, true);
-  let k = petLast;
-  while (k === petLast) k = PET_ACTS[Math.floor(Math.random() * PET_ACTS.length)];
-  petLast = k;
-  Zef.play(k, { s: Math.random() < 0.5 ? -1 : 1 });
 };
-const PET_ACTS = ['oops', 'wave', 'spin', 'hop', 'tilt', 'scarf', 'turn', 'lap'];
-let petLast = '';
+let petN = 0;
 // Живая Мелли на «Сегодня»: холст переезжает в сцену открытого дня. keep — тот же день, движения не прерывать;
 // dir — день только что перелистнули: качнулась, как после остановки
 let PET_DIR = 0;
@@ -196,14 +196,15 @@ function petMount(act) {
   if (!el || Splash.pet) return; // на заставке Мелли сейчас нужна сама
   const d = shownDay(), dir = PET_DIR;
   PET_DIR = 0;
-  if (!Zef.mount(el, { mood: moodOf(d, Core.dayOf(DOC, d)), keep: !dir, lap: true })) return;
+  if (!Zef.mount(el, { mood: moodOf(d, Core.dayOf(DOC, d)), keep: !dir, lap: true, snow: 14 })) return;
+  Zef.temper(React.temper(d));
   if (dir) Zef.nudge(-dir * 1.7);
   if (act) Zef.play(act);
 }
 AFTER.push(() => petMount());
 // палец на Мелли — она сминается под ним, отпустили — пружинит
 const zefUnder = (e) => { const f = Zef.at, p = f && e.target.closest && e.target.closest('[data-zpet], .pet'); return !!p && p.contains(f); };
-document.addEventListener('pointerdown', (e) => { if (zefUnder(e)) Zef.press(e.clientX, e.clientY); }, { passive: true });
+document.addEventListener('pointerdown', (e) => { Zef.look(e.clientX, e.clientY); if (zefUnder(e)) Zef.press(e.clientX, e.clientY); }, { passive: true });
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => Zef.release(), { passive: true });
 
 // ---------- оценка: касание или движение пальца по шкале ----------
@@ -300,6 +301,8 @@ ACT.fx = (el) => {
   if (!f || !canEdit(d)) return;
   const cur = Core.dayOf(DOC, d).f[f.id] || 0, lv = f.k === 'lv' ? (cur + 1) % 4 : cur ? 0 : 1;
   setFactor(d, f.id, lv);
+  Zef.temper(React.temper(d));
+  if (lv && !cur) React.factor(d, f);
   el.classList.toggle('on', !!lv);
   el.setAttribute('aria-pressed', !!lv);
   const bars = $('.bars', el);
@@ -333,12 +336,25 @@ document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id !== 'note' || t.closest('.pg-nb')) return;
   noteDay = shownDay(); noteAt = now().getTime();
+  React.noteType(noteDay, t.value);
   noteFit(t);
   clearTimeout(noteTm);
   noteTm = setTimeout(noteFlush, 700);
 });
-document.addEventListener('focusin', (e) => { if (e.target.id === 'note') noteAt = now().getTime(); });
-document.addEventListener('focusout', (e) => { if (e.target.id === 'note') noteFlush(); });
+document.addEventListener('focusin', (e) => {
+  if (e.target.id !== 'note') return;
+  noteAt = now().getTime();
+  React.noteOpen(shownDay(), e.target.value);
+  if (canEdit(shownDay())) petMood('watch'); // смотрит, что она пишет
+});
+document.addEventListener('focusout', (e) => {
+  if (e.target.id !== 'note') return;
+  const d = shownDay();
+  noteFlush();
+  petMood(moodOf(d, Core.dayOf(DOC, d)));
+  Zef.temper(React.temper(d));
+  React.noteDone(d, e.target.value);
+});
 window.addEventListener('pagehide', noteFlush);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') noteFlush(); });
 AFTER.push(() => { const t = TAB === 'today' && $('#tswipe #note'); if (t && t.value) noteFit(t); });

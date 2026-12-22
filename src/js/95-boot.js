@@ -24,7 +24,7 @@ Splash.after(() => {
     Zef.wake();
     if (BACK) return; // обновились в фоне — всё как было, без приветствий
     if (!started()) introHello();
-    else if (Zef.at && Zef.at === $('#tswipe .pet .zef') && Zef.moodName !== 'sleep') Zef.play(onSplash ? 'wave' : 'enter');
+    else if (Zef.at && Zef.at === $('#tswipe .pet .zef') && Zef.moodName !== 'sleep') React.hello(onSplash ? 'wave' : 'enter');
   };
   if (onSplash) setTimeout(hello, 500); else hello();
 });
@@ -41,10 +41,12 @@ function wake() {
     if (back) { setDay(todayStr()); if (TAB === 'today') window.scrollTo(0, 0); }
     render();
   }
+  const long = awayAt && now().getTime() - awayAt > 1800000;
   // то же утро уже вечер: приветствие и прежняя фраза больше не к месту
-  if (SAY && awayAt && now().getTime() - awayAt > 1800000) SAY = null;
+  if (SAY && long) SAY = null;
   if (started() && TAB === 'today' && !SAY) sayText(sayOf(shownDay(), Core.dayOf(DOC, shownDay())));
   awayAt = 0;
+  if (long && !Splash.on && started() && !SHEETS.length && Zef.at && Zef.at === $('#tswipe .pet .zef') && Zef.moodName !== 'sleep') React.hello('wave'); // давно не виделись — помашет
   if (!Splash.on) { nightAsk(); Cloud.tick(); }
 }
 window.addEventListener('online', () => { if (!Splash.on) Cloud.tick(true); });

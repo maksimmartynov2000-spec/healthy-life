@@ -1,26 +1,22 @@
-// Мелли — маршмеллоу-фигуристка: шарфик, бант, юбочка и коньки. Настоящая 3D-модель, рисуется вживую на видеочипе (WebGL 2), без библиотек.
+// Мелли — маршмеллоу-девочка на коньках: меховые наушники, полосатый шарф, варежки, большие глаза с веками и бровями.
+// Настоящая 3D-модель, рисуется вживую на видеочипе (WebGL 2), без библиотек. Движения — в 20-moves.js.
 // Тело мягкое: пружинит, гнётся от движения и сминается под пальцем; шарф — цепочка звеньев с весом и инерцией.
 // На странице один холст: Zef.mount(рамка, поле) переносит его туда, где Мелли сейчас нужна живой. Во всех остальных
 // местах, до запуска видеочипа, без WebGL 2 и при «уменьшении движения» — готовая картинка (19-stills.js),
 // снятая с этой же модели (tools/zef.js), поэтому замена картинки на живую Мелли не видна.
 //
-// Мир: x — вправо, y — вверх, z — к зрителю; лёд — y = 0, рост вместе с коньками около 1,95.
+// Мир: x — вправо, y — вверх, z — к зрителю; лёд — y = 0, рост вместе с коньками около 1,85.
 // Рамка (.zef) — FRAME.w × FRAME.h единиц, Мелли стоит в ней по центру, лёд — на FRAME.g от низа.
-const FRAME = { w: 1.5, h: 2.3, g: 0.29 };
+const FRAME = { w: 1.9, h: 2.15, g: 0.27 };
 
 const Zef = (() => {
-  const TAU = Math.PI * 2, BH = 1.46, BR = 0.312, HIP = 0.44; // высота и радиус тела, высота низа тела надо льдом
-  const FACE = 1.03, SCARF = 0.7, SHOULDER = 0.52;
-  const WAIST = 0.41, HEM = 0.115, SKIRT = 0.175; // юбочка: пояс, край (высота по телу) и насколько край шире тела
-  const BOW = [0.15, 1.37, 0.222]; // узел банта на голове
-  const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
-  const mix = (a, b, k) => a + (b - a) * k;
-  const S = (t, a, b) => { const k = clamp((t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); }; // плавно 0 → 1 с a по b
-  const bump = (t, a, b, c, d) => S(t, a, b) * (1 - S(t, c, d)); // 0 → 1 → 0
-  const outB = (k) => { k = clamp(k, 0, 1) - 1; return 1 + 2.7 * k * k * k + 1.7 * k * k; }; // с небольшим перелётом
+  const { TAU, clamp, mix, S, bump, outB, BH, BR, HIP, FACE, SCARF, SHOULDER, front } = ZefMath;
+  const MUFF = [BR + 0.045, FACE - 0.03]; // середина наушника: вбок и вверх по телу
+  const KNOT = [0.215, SCARF - 0.012]; // узел шарфа
 
   // ---------- сетки: x y z, нормаль, u v, материал ----------
-  // материалы: 0 — тело, 1 — вязка, 2 — ботинок, 3 — мех, 4 — сталь, 5 — подошва, 6 — юбка, 7 — атлас: бант и пояс
+  // материалы: 0 — тело, 1 — шарф, 2 — ботинок, 3 — белый мех, 4 — сталь, 5 — подошва, 6 — мех наушников, 7 — атлас (дужка),
+  // 8 — варежка, 9 — манжета, 10… — предметы: 10 + номер краски из PA (шейдер)
   function grid(nu, nv, fn, mat, out) { // поверхность fn(u, v) → [x, y, z]; нормали считаем по соседям
     const V = out.v, I = out.i, base = V.length / 9, e = 1e-3;
     for (let j = 0; j <= nv; j++) {
@@ -43,76 +39,69 @@ const Zef = (() => {
     return out;
   }
   const sgp = (x, k) => Math.sign(x) * Math.pow(Math.abs(x), k);
+  const cpw = (x, k) => Math.pow(Math.max(0, x), k);
+  // эллипсоид: k < 1 — квадратнее; put — куда поставить
+  const ell = (m, c, r, mat, nu, nv, k, put) => grid(nu, nv, (u, v) => {
+    const th = u * TAU, a = (v - 0.5) * Math.PI, q = cpw(Math.cos(a), k || 1);
+    const p = [c[0] + q * Math.sin(th) * r[0], c[1] + sgp(Math.sin(a), k || 1) * r[1], c[2] + q * Math.cos(th) * r[2]];
+    return put ? put(p) : p;
+  }, mat, m);
+  // кольцо вокруг оси y
+  const torus = (m, y0, R0, a, b, mat, nu, nv, fluff) => grid(nu, nv, (u, v) => {
+    const th = u * TAU, ph = v * TAU, k = fluff ? 1 + fluff[0] * Math.sin(th * fluff[1]) : 1, r = R0 + Math.cos(ph) * a * k;
+    return [Math.sin(th) * r, y0 + Math.sin(ph) * b * k, Math.cos(th) * r];
+  }, mat, m);
+
   function bodyMesh() {
     const m = { v: [], i: [] };
-    grid(56, 44, (u, v) => { // мягкий столбик: сверхэллипс с лёгкими неровностями
-      const th = u * TAU, a = (v - 0.5) * Math.PI, c = Math.pow(Math.cos(a), 0.34), y = BH / 2 * (1 + sgp(Math.sin(a), 0.5));
-      const t = y / BH, r = BR * c * (1 - 0.075 * Math.exp(-Math.pow((y - WAIST) / 0.13, 2)) + 0.045 * Math.sin(t * 2.6 + 0.3) - 0.03 * t + 0.008 * Math.sin(th * 3 + t * 5) + 0.006 * Math.sin(th * 2 - t * 9));
-      return [Math.sin(th) * r, y, Math.cos(th) * r];
+    grid(60, 48, (u, v) => { // широкая зефирка: прямые бока, мягкие углы, чуть уже кверху и в поясе
+      const th = u * TAU, a = (v - 0.5) * Math.PI, c = cpw(Math.cos(a), 0.29), y = BH / 2 * (1 + sgp(Math.sin(a), 0.46));
+      const t = y / BH, r = BR * c * (1.012 - 0.03 * t - 0.03 * Math.exp(-Math.pow((t - 0.56) / 0.2, 2)) + 0.006 * Math.sin(th * 3 + t * 5) + 0.005 * Math.sin(th * 2 - t * 9));
+      return [Math.sin(th) * r, y + 0.012 * c * Math.sin(th * 2 + 0.6) * S(t, 0.9, 1), Math.cos(th) * r];
     }, 0, m);
-    // шарф: два витка с разным наклоном
-    const ring = (y0, tx, tz, a, b, r) => grid(64, 14, (u, v) => {
-      const th = u * TAU, ph = v * TAU, f = 1 + 0.05 * Math.sin(th * 5 + y0 * 40);
-      const rr = r + Math.cos(ph) * a * f;
-      return [Math.sin(th) * rr, y0 + Math.sin(ph) * b * f + Math.sin(th) * tx + Math.cos(th) * tz, Math.cos(th) * rr];
+    // что видно в отражении: только низ тела — выше оно уже погасло
+    let low = 0;
+    while (low < m.i.length && Math.max(m.v[m.i[low] * 9 + 1], m.v[m.i[low + 2] * 9 + 1]) < 0.56) low += 60 * 6;
+    m.low = [[0, low]];
+    // шарф: один толстый виток, спереди чуть ниже
+    grid(80, 16, (u, v) => {
+      const th = u * TAU, ph = v * TAU, f = 1 + 0.035 * Math.sin(th * 5 + 1) + 0.02 * Math.sin(th * 9), rr = BR + 0.004 + Math.cos(ph) * 0.064 * f;
+      return [Math.sin(th) * rr, SCARF + Math.sin(ph) * 0.083 * f - 0.022 * Math.cos(th) + 0.018 * Math.sin(th), Math.cos(th) * rr];
     }, 1, m);
-    ring(SCARF - 0.04, 0.026, -0.03, 0.074, 0.086, BR + 0.008);
-    ring(SCARF + 0.06, -0.024, 0.0, 0.058, 0.07, BR + 0.002);
-    // узел спереди сбоку
-    const kx = 0.155, ky = SCARF - 0.045, kz = Math.sqrt(BR * BR - kx * kx) + 0.066;
-    grid(18, 12, (u, v) => {
-      const th = u * TAU, a = (v - 0.5) * Math.PI;
-      return [kx + Math.cos(a) * Math.sin(th) * 0.076, ky + Math.sin(a) * 0.092, kz + Math.cos(a) * Math.cos(th) * 0.064];
-    }, 1, m);
-    for (let k = m.v.length - 19 * 13 * 9; k < m.v.length; k += 9) m.v[k + 6] += 2;
-    const i0 = m.i.length;
-    // юбочка: пышный верх с опушкой и светлая оборка под ним; складки глубже к краю
-    const skirt = (y0, y1, r0, w, n, amp, sh, layer) => grid(n * 6, 5, (u, v) => {
-      const th = u * TAU, k = Math.pow(v, 0.8), f = amp * v * Math.cos(th * n + sh), rr = r0 + w * k + f;
-      return [Math.sin(-th) * rr, y0 + (y1 - y0) * v + f * 0.35, Math.cos(-th) * rr];
-    }, 6 + layer, m);
-    skirt(WAIST - 0.02, HEM - 0.052, BR - 0.02, SKIRT - 0.018, 15, 0.016, 1.6, 0.25);
-    skirt(WAIST, HEM, BR - 0.012, SKIRT, 12, 0.017, 0, 0);
-    grid(96, 6, (u, v) => { // опушка по краю
-      const th = u * TAU, ph = v * TAU, k = 1 + 0.16 * Math.sin(th * 32) , f = 0.017 * Math.cos(th * 12), rr = BR - 0.012 + SKIRT + f + Math.cos(ph) * 0.021 * k;
-      return [Math.sin(th) * rr, HEM + f * 0.35 + Math.sin(ph) * 0.021 * k, Math.cos(th) * rr];
-    }, 6.4, m);
-    grid(40, 6, (u, v) => { // пояс
-      const th = u * TAU, ph = v * TAU, rr = BR - 0.012 + Math.cos(ph) * 0.017;
-      return [Math.sin(th) * rr, WAIST + Math.sin(ph) * 0.024, Math.cos(th) * rr];
-    }, 7, m);
-    m.low = [[0, 24 * 56 * 6], [i0, m.i.length - i0]]; // что видно в отражении: низ тела и юбка; выше оно уже погасло
-    // бант: две петли, узел и два хвостика; сидит на макушке сбоку, чуть набок
-    const cr = Math.cos(-0.36), sr = Math.sin(-0.36), cy = Math.cos(0.42), sy = Math.sin(0.42), put = (x, y, z) => { const a = cr * x - sr * y, b = sr * x + cr * y; return [BOW[0] + cy * a + sy * z, BOW[1] + b, BOW[2] - sy * a + cy * z]; };
-    for (const q of [-1, 1]) {
-      grid(16, 11, (u, v) => {
-        const th = -q * u * TAU, a = (v - 0.5) * Math.PI, c = Math.pow(Math.max(0, Math.cos(a)), 0.8), k = 0.3 + 0.7 * S(Math.sin(a), -1, 0.7);
-        return put(q * (0.098 + 0.092 * Math.sin(a)), c * Math.sin(th) * 0.098 * k + 0.02 * S(Math.sin(a), -1, 1), c * Math.cos(th) * 0.05 * k + 0.012);
-      }, 7, m);
-      grid(8, 6, (u, v) => { // хвостик
-        const th = q * u * TAU * -1, a = (v - 0.5) * Math.PI, c = Math.pow(Math.max(0, Math.cos(a)), 0.45), l = (Math.sin(a) + 1) / 2, w = 0.02 + 0.026 * l;
-        return put(q * (0.012 + 0.075 * l) + c * Math.cos(th) * w * -q, -0.02 - 0.15 * l, c * Math.sin(th) * 0.012 + 0.012 + 0.012 * l);
-      }, 7, m);
+    const n0 = m.v.length; // узел: u сдвинут на 2 — цвет без полосок
+    const kz = Math.sqrt(BR * BR - KNOT[0] * KNOT[0]) + 0.062;
+    ell(m, [KNOT[0], KNOT[1], kz], [0.074, 0.092, 0.062], 1, 18, 12, 0.85);
+    for (let k = n0; k < m.v.length; k += 9) m.v[k + 6] += 2;
+    // наушники: пушистые шары по бокам и дужка над макушкой
+    const tufts = Array.from({ length: 46 }, (_, i) => { const y = 1 - 2 * (i + 0.5) / 46, r = Math.sqrt(1 - y * y), a = i * 2.399963; return [Math.cos(a) * r, y, Math.sin(a) * r]; }); // завитки меха: поровну по шару
+    for (const s of [-1, 1]) {
+      grid(44, 28, (u, v) => {
+        const th = u * TAU, a = (v - 0.5) * Math.PI, c = Math.cos(a), n = [c * Math.sin(th), Math.sin(a), c * Math.cos(th)];
+        let h = 0; for (const q of tufts) h = Math.max(h, 1 - 5.2 * ((n[0] - q[0]) ** 2 + (n[1] - q[1]) ** 2 + (n[2] - q[2]) ** 2));
+        const k = 0.90 + 0.15 * Math.sqrt(Math.max(0, h));
+        return [s * (MUFF[0] + 0.058) + n[0] * 0.108 * k, MUFF[1] + n[1] * 0.172 * k, n[2] * 0.165 * k + 0.012];
+      }, 6, m);
+      ell(m, [s * (MUFF[0] - 0.02), MUFF[1], 0.008], [0.035, 0.105, 0.1], 7, 18, 10, 0.7); // чашка под мехом
     }
-    grid(12, 8, (u, v) => { const th = u * TAU, a = (v - 0.5) * Math.PI; return put(Math.cos(a) * Math.sin(th) * 0.036, Math.sin(a) * 0.042, Math.cos(a) * Math.cos(th) * 0.038 + 0.032); }, 7.25, m);
+    grid(56, 12, (u, v) => { // дужка: полуэллипс от наушника к наушнику, сечение — плоская лента
+      const a = Math.PI * u, ph = v * TAU, rx = MUFF[0] + 0.045, ry = BH + 0.075 - MUFF[1];
+      const c = Math.cos(a), n = Math.sin(a), sq = 0.86, X = -sgp(c, sq) * rx, Y = MUFF[1] + sgp(n, sq) * ry;
+      let nx = -c / rx, ny = n / ry; const l = Math.hypot(nx, ny); nx /= l; ny /= l;
+      return [X + nx * Math.cos(ph) * 0.027, Y + ny * Math.cos(ph) * 0.027, Math.sin(ph) * 0.052];
+    }, 7, m);
     return m;
   }
   function bootMesh() {
     const m = { v: [], i: [] };
-    const ell = (x, y, z, rx, ry, rz, mat, nu, nv, k) => grid(nu || 20, nv || 12, (u, v) => {
-      const th = u * TAU, a = (v - 0.5) * Math.PI, c = Math.pow(Math.max(0, Math.cos(a)), k || 1);
-      return [x + c * Math.sin(th) * rx, y + sgp(Math.sin(a), k || 1) * ry, z + c * Math.cos(th) * rz];
-    }, mat, m);
-    ell(0, 0.215, -0.035, 0.088, 0.115, 0.092, 2, 20, 12, 0.6); // голенище
-    ell(0, 0.155, 0.045, 0.09, 0.075, 0.155, 2, 22, 12, 0.8); // стопа
-    ell(0, 0.092, 0.035, 0.088, 0.02, 0.165, 5, 22, 8, 0.6); // подошва
+    ell(m, [0, 0.215, -0.035], [0.092, 0.118, 0.096], 2, 20, 12, 0.6); // голенище
+    ell(m, [0, 0.157, 0.05], [0.094, 0.078, 0.162], 2, 22, 12, 0.8); // стопа
+    ell(m, [0, 0.092, 0.035], [0.092, 0.02, 0.172], 5, 22, 8, 0.6); // подошва
     grid(26, 10, (u, v) => { // меховая опушка
-      const th = u * TAU, ph = v * TAU, k = 1 + 0.1 * Math.sin(th * 9);
-      const r = 0.079 + Math.cos(ph) * 0.036 * k;
-      return [Math.sin(th) * r, 0.318 + Math.sin(ph) * 0.036 * k, -0.035 + Math.cos(th) * r * 1.04];
+      const th = u * TAU, ph = v * TAU, k = 1 + 0.1 * Math.sin(th * 9), r = 0.084 + Math.cos(ph) * 0.036 * k;
+      return [Math.sin(th) * r, 0.322 + Math.sin(ph) * 0.036 * k, -0.035 + Math.cos(th) * r * 1.04];
     }, 3, m);
-    ell(0, 0.062, -0.075, 0.014, 0.034, 0.026, 4, 10, 8, 0.7);
-    ell(0, 0.062, 0.105, 0.014, 0.034, 0.026, 4, 10, 8, 0.7);
+    ell(m, [0, 0.062, -0.075], [0.014, 0.034, 0.026], 4, 10, 8, 0.7);
+    ell(m, [0, 0.062, 0.105], [0.014, 0.034, 0.026], 4, 10, 8, 0.7);
     grid(28, 8, (u, v) => { // лезвие: спереди загнуто вверх
       const z = -0.165 + u * 0.4, up = Math.pow(clamp((z - 0.13) / 0.105, 0, 1), 2) * 0.05 + Math.pow(clamp((-0.13 - z) / 0.035, 0, 1), 2) * 0.012;
       const ph = v * TAU, w = Math.sqrt(clamp(Math.min(u, 1 - u) * 14, 0.02, 1));
@@ -120,6 +109,47 @@ const Zef = (() => {
     }, 4, m);
     return m;
   }
+  function mittMesh() { // варежка: начало — запястье, +y — вдоль руки, большой палец — в сторону +x
+    const m = { v: [], i: [] };
+    torus(m, 0.012, 0.047, 0.026, 0.036, 9, 20, 10);
+    ell(m, [0, 0.128, 0], [0.079, 0.108, 0.056], 8, 20, 14, 0.82, (p) => [p[0] * (0.86 + 1.1 * (p[1] - 0.03)), p[1], p[2]]);
+    const c = Math.cos(-0.72), s = Math.sin(-0.72);
+    ell(m, [0, 0.05, 0], [0.034, 0.066, 0.036], 8, 14, 10, 0.85, (p) => [0.052 + c * p[0] - s * p[1], 0.068 + s * p[0] + c * p[1], p[2]]);
+    return m;
+  }
+  // предметы в варежках; краски — номера в PA: 0 сиреневый, 1 кремовый, 2 ягодный, 3 какао, 4 тесто, 5 сталь, 6 страницы, 7 жёлтый
+  const PROPS = {
+    mug(m) { // кружка какао с сердечком
+      grid(28, 8, (u, v) => { const th = u * TAU, r = 0.098 - 0.012 * Math.pow(1 - v, 3); return [Math.sin(th) * r, -0.105 + v * 0.21, Math.cos(th) * r]; }, 11, m);
+      torus(m, 0.105, 0.092, 0.011, 0.011, 11, 28, 8);
+      grid(28, 3, (u, v) => { const th = u * TAU; return [Math.sin(th) * 0.09 * (1 - v), 0.078 + 0.004 * v, Math.cos(th) * 0.09 * (1 - v)]; }, 13, m);
+      ell(m, [0, -0.1, 0], [0.084, 0.012, 0.084], 11, 20, 6, 0.6);
+      grid(20, 8, (u, v) => { const a = -1.5 + 3 * u, ph = v * TAU, R1 = 0.055 + Math.cos(ph) * 0.016; return [0.088 + Math.cos(a) * R1, Math.sin(a) * R1 * 1.15, Math.sin(ph) * 0.016]; }, 11, m);
+      grid(24, 5, (u, v) => { // сердечко на боку
+        const a = u * TAU, k = v * 0.0027, x = 16 * Math.pow(Math.sin(a), 3) * k, y = (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * k;
+        return [x, y - 0.008, Math.sqrt(0.099 * 0.099 - x * x) + 0.004 * (1 - v * v)];
+      }, 12, m);
+    },
+    cake(m) { // кексик со свечкой
+      grid(36, 6, (u, v) => { const th = u * TAU, r = (0.078 + 0.03 * v) * (1 + 0.045 * Math.cos(th * 14)); return [Math.sin(th) * r, -0.11 + v * 0.12, Math.cos(th) * r]; }, 12, m);
+      ell(m, [0, -0.108, 0], [0.074, 0.008, 0.074], 12, 20, 5, 0.6);
+      torus(m, 0.028, 0.07, 0.05, 0.04, 11, 30, 10, [0.06, 8]); torus(m, 0.078, 0.045, 0.042, 0.036, 11, 26, 10, [0.06, 7]); ell(m, [0, 0.12, 0], [0.042, 0.042, 0.042], 11, 16, 10);
+      ell(m, [0, 0.185, 0], [0.012, 0.055, 0.012], 17, 10, 8, 0.5);
+    },
+    bell(m) { // гантелька: лежит вдоль x
+      const cyl = (x0, x1, r, mat, k) => grid(22, 8, (u, v) => { const th = u * TAU, a = (v - 0.5) * Math.PI, c = cpw(Math.cos(a), k); return [(x0 + x1) / 2 + sgp(Math.sin(a), k) * (x1 - x0) / 2, -Math.sin(th) * r * c, Math.cos(th) * r * c]; }, mat, m);
+      cyl(-0.13, 0.13, 0.02, 15, 0.4);
+      for (const s of [-1, 1]) { cyl(s < 0 ? -0.16 : 0.09, s < 0 ? -0.09 : 0.16, 0.078, 10, 0.35); cyl(s < 0 ? -0.2 : 0.15, s < 0 ? -0.15 : 0.2, 0.056, 12, 0.4); }
+    },
+    book(m) { // раскрытая книга: обложкой к зрителю, страницами к Мелли
+      for (const s of [-1, 1]) {
+        const c = Math.cos(0.36 * s), n = Math.sin(0.36 * s), put = (p) => [c * p[0] + n * p[2], p[1], -n * p[0] + c * p[2]];
+        ell(m, [s * 0.098, 0, 0], [0.104, 0.142, 0.01], 12, 24, 10, 0.22, put);
+        ell(m, [s * 0.094, 0, -0.018], [0.09, 0.126, 0.013], 16, 24, 10, 0.24, put);
+      }
+      grid(24, 5, (u, v) => { const a = u * TAU, k = v * 0.0028; const x = 0.098 + 16 * Math.pow(Math.sin(a), 3) * k, y = (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * k, c = Math.cos(0.36), n = Math.sin(0.36); return [c * x + n * 0.012, y, -n * x + c * 0.012]; }, 11, m);
+    },
+  };
   function tubeMesh() { // труба с круглыми концами: форму задаёт шейдер по трём точкам (руки и ножки)
     const m = { v: [], i: [] }, NU = 14, rows = [];
     for (let j = 0; j <= 5; j++) { const a = -Math.PI / 2 + j / 5 * Math.PI / 2; rows.push([0, Math.sin(a), Math.cos(a)]); }
@@ -129,23 +159,22 @@ const Zef = (() => {
     for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < NU; i++) { const a = j * (NU + 1) + i, b = a + NU + 1; m.i.push(a, a + 1, b, a + 1, b + 1, b); }
     return m;
   }
-
   // ---------- шейдеры ----------
+  const f3 = (x) => x.toFixed(3);
   const VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; layout(location=3) in float mat;
 uniform mat4 uP, uM; uniform highp int uMode; uniform vec4 uB; uniform vec4 uPk; uniform vec3 uPn;
-uniform vec3 uA, uC, uE; uniform vec2 uR; uniform float uRefl; uniform vec4 uSk; uniform vec2 uBw;
+uniform vec3 uA, uC, uE; uniform vec2 uR; uniform float uRefl; uniform vec4 uMf;
 out vec3 vW, vN, vO; out vec2 vUv; flat out float vM;
-const float H=${BH.toFixed(3)};
+const float H=${f3(BH)};
 vec3 D(vec3 q){
-  if(mat>5.9&&mat<6.9){ // юбка: взлетает от вращения и в прыжке, отстаёт в повороте, край качается
-    float v=clamp((${WAIST.toFixed(3)}-q.y)/${(WAIST - HEM).toFixed(3)},0.,1.15), a=uSk.y*v, c=cos(a), z=sin(a);
-    q.xz=vec2(c*q.x+z*q.z,-z*q.x+c*q.z); float th=atan(q.x,q.z);
-    q.xz*=1.+uSk.x*v*(.62+.05*sin(th*4.+uBw.y)); q.y+=uSk.x*v*(.12+.12*v)+.016*v*uSk.x*sin(th*6.-uBw.y); q.xz+=uSk.zw*v;
-  } else if(mat>6.9){ vec3 k=vec3(${BOW.map((x) => x.toFixed(3)).join(',')}); if(q.y>1.) q.y+=uBw.x*distance(q.xz,k.xz); }
+  if(mat>5.5&&mat<7.5){ // наушники: подпрыгивают и отстают в повороте; дужка тянется следом
+    float k=mat<6.5?1.:smoothstep(H+.05,${f3(MUFF[1])},q.y); float s=sign(q.x);
+    q.y+=(uMf.x+s*uMf.y)*k; q.x+=s*uMf.z*k; q.z+=s*uMf.w*k;
+  }
   float t=clamp(q.y/H,0.,1.1);
-  vec3 dd=q-uPk.xyz; q+=uPn*uPk.w*exp(-dot(dd,dd)/.05);
+  vec3 dd=q-uPk.xyz; q+=uPn*uPk.w*exp(-dot(dd,dd)/.06);
   float s=uB.x, b=1./sqrt(s);
   q.xz*=1.+(b-1.)*(1.3-.7*abs(1.7*t-.62)); q.y*=s;
   float a=uB.w*t, c=cos(a), z=sin(a); q.xz=vec2(c*q.x+z*q.z,-z*q.x+c*q.z);
@@ -171,27 +200,65 @@ void main(){
   const FS = `#version 300 es
 precision highp float;
 in vec3 vW, vN, vO; in vec2 vUv; flat in float vM; out vec4 o;
-uniform highp int uMode; uniform vec3 uEye; uniform vec4 uF1, uF2, uF3; uniform float uRefl, uAlpha, uRd; uniform vec4 uTint;
-const float H=${BH.toFixed(3)}, R=${BR.toFixed(3)}, YF=${FACE.toFixed(3)}, YS=${SCARF.toFixed(3)};
+uniform highp int uMode; uniform vec3 uEye; uniform vec4 uF1, uF2, uF3, uF4; uniform float uRefl, uAlpha, uRd; uniform vec4 uTint;
+const float H=${f3(BH)}, R=${f3(BR)}, YF=${f3(FACE)}, YS=${f3(SCARF)};
+const vec3 PA[8]=vec3[8](vec3(.64,.50,1.),vec3(1.,.93,.88),vec3(.93,.34,.51),vec3(.46,.27,.24),vec3(.97,.78,.55),vec3(.72,.74,.86),vec3(1.,.96,.94),vec3(1.,.86,.50));
 float h21(vec2 q){ q=fract(q*vec2(123.34,456.21)); q+=dot(q,q+45.32); return fract(q.x*q.y); }
 float ns(vec2 q){ vec2 i=floor(q), f=fract(q); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
-float sg(vec2 p, vec2 a, vec2 b){ vec2 q=p-a, c=b-a; return length(q-c*clamp(dot(q,c)/dot(c,c),0.,1.)); }
-float cov(float d){ float w=max(fwidth(d),1e-4); return 1.-smoothstep(-w*.75,w*.75,d); }
+float sg(vec2 p, vec2 a, vec2 b, float r0, float r1){ vec2 q=p-a, c=b-a; float k=clamp(dot(q,c)/dot(c,c),0.,1.); return length(q-c*k)-mix(r0,r1,k); }
+float PX; // размер точки экрана на поверхности: по нему сглаживаем края рисунка
+float cov(float d){ return 1.-smoothstep(-PX*.75,PX*.75,d); }
 float ell(vec2 q, vec2 r){ float k=length(q/r); return (k-1.)*min(r.x,r.y); }
 // дужка: k > 0 — концами вверх (улыбка), k < 0 — домиком
 float arc(vec2 q, float w, float k, float th){
-  k=abs(k)<.02?.02:k; float r=(w*w+k*k)/(2.*abs(k)), s=sign(k); q.y*=s; q.y+=s*k*.5;
+  float kk=.14*w; k=abs(k)<kk?(k<0.?-kk:kk):k; float r=(w*w+k*k)/(2.*abs(k)), s=sign(k); q.y*=s; q.y+=s*k*.5;
   vec2 c=vec2(0.,r); float an=asin(clamp(w/r,-1.,1.)); vec2 v=q-c; float a=atan(v.x,-v.y);
   vec2 e=c+r*vec2(sin(an),-cos(an)); e.x*=sign(q.x);
   return (abs(a)<an?abs(length(v)-r):length(q-e))-th;
+}
+// веко: x — от середины глаза к виску (−1…1), up — насколько опущено верхнее (0 — распахнуто, 1 — закрыто), jo — прищур от радости
+const float EW=.093, ES=1.19;
+float lidTop(float x, float up, float jo){
+  float A=1.-x*x; float t=.080*pow(max(A,0.),.72)-.012*x, u=-.050*A+.004*x, j=.050*A-.012;
+  return mix(mix(t,u,up),j,jo*jo);
+}
+vec3 eye(vec3 c, vec2 e, float sx, float up, float jo, vec2 g, vec3 ink){
+  e/=ES; PX/=ES;
+  float x=clamp(e.x/EW,-1.,1.), L=lidTop(x,up,jo), B=-.082*sqrt(max(0.,1.-x*x));
+  float J=.050*(1.-x*x)-.012; B=mix(B,J,jo); B=mix(B,L,smoothstep(.72,1.,up)); 
+  // веко: чуть розовее кожи, до складки
+  float cr=.112*pow(max(1.-x*x*.86,0.),.6)-.014*x;
+  c=mix(c,vec3(.975,.74,.82),(.50-.18*up)*cov(e.y-cr)*smoothstep(L-.006,L+.004,e.y)*step(abs(e.x),EW)*(1.-.8*jo));
+  float in1=min(L-e.y,e.y-B);
+  if(abs(e.x)<EW&&in1>-.004){
+    float a=cov(-in1);
+    vec3 w=mix(vec3(1.02,1.,1.03),vec3(.80,.72,.92),smoothstep(.040,.0,L-e.y)*.8); // белок с тенью от века
+    vec2 q=vec2(e.x*sx,e.y)-g; float r=length(q);
+    vec3 ir=mix(vec3(.70,.52,1.),vec3(.30,.16,.56),smoothstep(-.05,.035,q.y));
+    ir=mix(ir,vec3(.22,.11,.40),smoothstep(.050,.063,r)*.8);                      // ободок
+    w=mix(w,ir,cov(r-.0645));
+    w=mix(w,vec3(.13,.06,.20),cov(r-.0345));
+    w=mix(w,vec3(.83,.70,1.),.75*cov(ell(q-vec2(.006,-.040),vec2(.026,.010))));     // отсвет снизу
+    w=mix(w,vec3(1.),cov(length(q-vec2(-.022,.025))-.0175));
+    w=mix(w,vec3(1.),.9*cov(length(q-vec2(.024,-.017))-.0085));
+    c=mix(c,w,a);
+  }
+  // ресничный край: к виску толще; три реснички
+  float x1=clamp(e.x/EW,-1.02,1.03), h=.02, dL=(lidTop(x1+h,up,jo)-lidTop(x1-h,up,jo))/(2.*h*EW), th=mix(.0060,.0118,smoothstep(-1.,.7,x1));
+  vec2 el=vec2(e.x-x1*EW,e.y-lidTop(x1,up,jo)); float dl=abs(e.x)<EW*1.02?abs(el.y)/sqrt(1.+dL*dL):length(el);
+  float d=dl-th; float k=max(up,jo*.75);
+  vec2 dr=mix(vec2(.80,.60),vec2(.93,-.36),smoothstep(.25,.9,k)), dq=mix(vec2(.52,.85),vec2(.70,-.72),smoothstep(.25,.9,k)); dr=mix(dr,vec2(.95,.28),jo); dq=mix(dq,vec2(.80,.62),jo);
+  vec2 a1=vec2(EW*.97,lidTop(.97,up,jo)), a2=vec2(EW*.80,lidTop(.80,up,jo)), a3=vec2(EW*.55,lidTop(.55,up,jo));
+  d=min(d,sg(e,a1,a1+dr*.050,.0088,.0024)); d=min(d,sg(e,a2,a2+mix(dr,dq,.55)*.043,.0074,.0022)); d=min(d,sg(e,a3,a3+mix(dr,dq,.95)*.034,.0062,.0020)*mix(1.,1.,k));
+  c=mix(c,ink,cov(d)); PX*=ES; return c;
 }
 vec3 lit(vec3 base, vec3 sh, vec3 N, vec3 V, float gl, float sp){
   const vec3 L1=vec3(-.46,.72,.52), L2=vec3(.8,-.12,.35);
   float d=dot(N,L1), k=smoothstep(-.6,.98,d);
   vec3 c=base*mix(sh,vec3(1.,.985,.97),k);
-  c+=base*vec3(.10,.06,.20)*max(dot(N,L2),0.);
+  c+=base*vec3(.07,.045,.13)*max(dot(N,L2),0.);
   float f=pow(1.-clamp(dot(N,V),0.,1.),2.6);
-  c+=vec3(.60,.50,.95)*f*(.14+.34*smoothstep(-.2,.9,N.y+.45*N.x));
+  c+=vec3(.55,.47,.85)*f*(.10+.27*smoothstep(-.2,.9,N.y+.45*N.x));
   c+=vec3(1.,.97,.95)*pow(max(dot(N,normalize(L1+V)),0.),gl)*sp;
   return c;
 }
@@ -203,94 +270,83 @@ void main(){
   if(uMode==3){ // тень на льду
     float r=length(vO.xz); float a=smoothstep(1.,.0,r); a=a*a*uTint.a*uAlpha; o=vec4(uTint.rgb*a,a); return;
   }
+  PX=max(max(length(dFdx(vO)),length(dFdy(vO))),1e-4);
   vec3 N=normalize(vN), V=normalize(uEye-vW);
   vec3 c; float y=vO.y;
   if(vM<.5){
-    vec3 base=vec3(1.03,.985,.98), sh=vec3(.76,.54,.71);
-    float tst=0., ao=1.;
+    vec3 base=vec3(1.03,.985,.975), sh=vec3(.79,.61,.78);
+    float ao=1.;
     if(uMode==1){
       float th=atan(vO.x,vO.z), rr=length(vO.xz)/R;
-      float n1=ns(vec2(th*2.2+4.,y*7.)), n2=ns(vO.xz*9.+3.);
-      tst=smoothstep(H*.86+.06*(n1-.5),H*.985,y);                       // подрумяненный край
-      float cap=smoothstep(.9,.99,y/H)*(1.-smoothstep(.55,1.05,rr+.12*(n2-.5)));
-      base=mix(base,vec3(.99,.80,.56),tst*.95); base=mix(base,vec3(.87,.58,.32),cap*.85);
-      sh=mix(sh,vec3(.86,.62,.56),tst);
-      ao*=1.-.42*exp(-pow((y-YS+.02)/.17,2.));
-      ao*=.80+.20*smoothstep(-.02,.22,y); ao*=1.-.45*exp(-pow((y-.27)/.13,2.));
-      base*=1.+.022*(ns(vec2(th*26.,y*60.))-.5);
-      float dr=cov(y-.60);                                              // платье фигуристки: до самого низа, с блёстками
-      if(dr>0.){ base=mix(base,vec3(.70,.56,1.),dr); sh=mix(sh,vec3(.50,.38,.74),dr); ao=mix(ao,min(1.,ao+.12),dr);
-        vec2 g=vec2(th*11.,y*36.); vec2 gi=floor(g); float gh=h21(gi+7.); vec2 gf=fract(g)-.5-(vec2(h21(gi+1.3),h21(gi+9.1))-.5)*.5;
-        base=mix(base,vec3(1.25,1.15,1.35),dr*step(.62,gh)*step(.42,y)*smoothstep(.17,.06,length(gf))); }
+      float n1=ns(vec2(th*2.2+4.,y*7.)), n2=ns(vO.xz*7.+3.);
+      // поджаренная макушка: карамель стекает волнами, посередине темнее
+      float ed=H*.905-.030*sin(th*3.+.7)-.026*sin(th*5.-1.1)-.012*sin(th*9.), t1=smoothstep(ed-.012,ed+.012,y);
+      float t2=smoothstep(-.012,.014,y-ed-.052-.018*sin(th*4.+2.)), cap=smoothstep(.93,.995,y/H)*(1.-smoothstep(.35,1.05,rr+.25*(n2-.5)));
+      base=mix(base,vec3(.990,.800,.555),t1); base=mix(base,vec3(.925,.640,.370),t2*.92); base=mix(base,vec3(.80,.49,.26),cap*.5);
+      sh=mix(sh,vec3(.84,.58,.54),t1);
+      ao*=1.-.10*(1.-smoothstep(0.,.030,abs(y-ed+.010)))*(1.-t1);                     // лёгкая тень под карамелью
+      ao*=1.-.40*exp(-pow((y-YS+.02)/.125,2.));                                         // под шарфом
+      ao*=.84+.16*smoothstep(-.02,.20,y);
+      float md=length(vec2((y-${f3(MUFF[1])})/.20,vO.z/.20)); ao*=1.-.28*smoothstep(1.35,.6,md)*smoothstep(.55,.95,abs(vO.x)/R); // у наушников
+      base*=1.+.02*(ns(vec2(th*30.,y*60.))-.5);
     }
-    c=lit(base,sh,N,V,22.,.16)*mix(vec3(.86,.58,.70),vec3(1.),ao);
+    c=lit(base,sh,N,V,24.,.17)*mix(vec3(.80,.60,.76),vec3(1.),ao);
     if(uMode==1){ // лицо: нарисовано прямо на теле и гнётся вместе с ним
       vec2 q=vec2(atan(vO.x,vO.z)*R,y-YF);
-      if(abs(q.x)<.5&&abs(q.y)<.4){
-        vec3 ink=vec3(.165,.09,.25);
-        vec2 l=uF3.xy; float sx=sign(q.x);
-        vec2 ck=(vec2(abs(q.x-l.x*.5),q.y-l.y*.5)-vec2(.218,-.09))/vec2(.066,.046);
-        c=mix(c,vec3(1.,.50,.64),smoothstep(1.,.35,length(ck))*uF3.z*.92);
-        vec2 e=vec2(abs(q.x-l.x)-.127,q.y-l.y);
-        float op=uF1.x>1.?uF1.x:smoothstep(.12,1.,uF1.x)*.93+.07*step(.3,uF1.x);
-        if(op>.03){
-          float d=ell(e,vec2(.0525+.004*(1.-op),.0715*op)), a=cov(d)*smoothstep(.03,.12,op);
-          vec3 ec=mix(ink,vec3(.40,.22,.52),smoothstep(-.005,-.065,e.y)*.75);
-          vec2 e1=vec2(q.x-l.x-sx*.127,q.y-l.y);
-          ec=mix(ec,vec3(1.),cov(ell(e1-vec2(-.0155,.0255*op),vec2(.019,.0205*op))));
-          ec=mix(ec,vec3(.95,.88,1.),.8*cov(length(e1-vec2(.018,-.027*op))-.0085));
-          c=mix(c,ec,a);
-        }
-        float lh=min(sg(e,vec2(.040,.047),vec2(.074,.078)),sg(e,vec2(.050,.026),vec2(.090,.046)))-.0068; // реснички
-        c=mix(c,ink,cov(lh)*smoothstep(.45,.8,op));
-        lh=min(sg(e,vec2(.050,-.022),vec2(.086,-.012)),sg(e,vec2(.044,-.004),vec2(.078,.016)))-.0062; c=mix(c,ink,cov(lh)*smoothstep(.5,.9,uF1.y));
-        lh=min(sg(e,vec2(.050,.016),vec2(.082,.002)),sg(e,vec2(.036,-.006),vec2(.058,-.030)))-.0062; c=mix(c,ink,cov(lh)*smoothstep(.5,.9,uF1.z));
-        if(uF1.y>.01) c=mix(c,ink,cov(arc(e-vec2(0.,.004),.052,-.05*uF1.y-.004,.0125))*smoothstep(.4,.85,uF1.y));
-        if(uF1.z>.01) c=mix(c,ink,cov(arc(e+vec2(0.,.004),.05,.034*uF1.z+.003,.0115))*smoothstep(.4,.85,uF1.z));
-        vec2 m=vec2(q.x-l.x*.8,q.y-l.y*.8+.083);
-        float mo=uF2.y, oo=uF2.z;
-        if(mo<.99&&oo<.99) c=mix(c,ink,cov(arc(m,.043+.008*uF2.x,.034*uF2.x,.0088))*(1.-smoothstep(.0,.5,mo))*(1.-smoothstep(.0,.35,oo)));
+      if(vO.z>0.&&abs(q.x)<.50&&abs(q.y)<.30){
+        vec3 ink=vec3(.185,.085,.235); float sx=sign(q.x), ax=abs(q.x);
+        float ck=length((vec2(ax-.272,q.y+.142))/vec2(.070,.045));
+        c=mix(c,vec3(1.,.52,.64),smoothstep(1.,.40,ck)*uF3.z*.88);
+        vec2 e=vec2(ax-.170,q.y); float up=sx<0.?uF1.x:uF1.y, jo=sx<0.?uF1.z:uF1.w;
+        if(ax>.02&&ax<.385&&abs(e.y)<.165) c=eye(c,e,sx,up,jo,uF3.xy-vec2(sx*uF3.w,0.),ink);
+        // брови: подняты (uF4.x левая, uF4.y правая), внутренние концы вверх — жалеет, вниз — сердится (uF4.z)
+        vec2 b=e-vec2(-.004,.166+(sx<0.?uF4.x:uF4.y)-.010*abs(uF4.z)); float ba=-uF4.z*.52; b=mat2(cos(ba),-sin(ba),sin(ba),cos(ba))*b;
+        float bt=.0118*(1.-.45*smoothstep(.0,.05,abs(b.x)));
+        c=mix(c,vec3(.655,.455,.600),cov(arc(b,.052,-.022+.010*abs(uF4.z),bt)));
+        // рот
+        vec2 m=vec2(q.x-uF3.x*.35,q.y+.152-uF3.y*.35); float mr=uF4.w; m=mat2(cos(mr),-sin(mr),sin(mr),cos(mr))*m;
+        float mo=uF2.y, oo=uF2.z; m.y+=.0065*sin(m.x*105.)*uF2.w;
+        if(mo<.99&&oo<.99) c=mix(c,ink,cov(arc(m,.034+.011*uF2.x,.030*uF2.x*(1.-uF2.w),.0090))*(1.-smoothstep(.0,.5,mo))*(1.-smoothstep(.0,.35,oo)));
         if(mo>.01){
-          float w=.056, hh=.078*mo; vec2 z=m-vec2(0.,.018);
+          float w=.060, hh=.082*mo; vec2 z=m-vec2(0.,.022);
           float d=max(ell(z,vec2(w,hh)),z.y-.35*z.x*z.x/w)-.004;
-          vec3 mc=mix(vec3(.46,.13,.29),vec3(1.,.50,.62),cov(ell(z-vec2(0.,-hh*1.02),vec2(.040,hh*.5))));
+          vec3 mc=mix(vec3(.47,.12,.27),vec3(1.,.50,.60),cov(ell(z-vec2(0.,-hh*1.02),vec2(.043,hh*.5))));
           c=mix(c,mc,cov(d)*smoothstep(.0,.3,mo));
         }
-        if(oo>.01) c=mix(c,vec3(.46,.13,.29),cov(ell(m,vec2(.019+.012*oo,.024*oo+.003)))*smoothstep(.0,.3,oo));
+        if(oo>.01) c=mix(c,vec3(.47,.12,.27),cov(ell(m,vec2(.019+.013*oo,.025*oo+.003)))*smoothstep(.0,.3,oo));
       }
     }
   } else if(vM<1.5){
-    vec3 A=vec3(.985,.345,.47), B=vec3(1.,.93,.87);
+    vec3 A=vec3(.640,.480,.985), B=vec3(1.,.945,.92);
     vec2 q; float st, fr=0.;
-    if(uMode==4){ q=vec2(vUv.x*7.,vUv.y*15.); st=step(.5,fract(vUv.y*3.2+.12)); fr=smoothstep(.86,.87,vUv.y);
-      if(fr>.5&&abs(fract(vUv.x*8.)-.5)>.33+.0*vUv.y) discard; }
+    if(uMode==4){ q=vec2(vUv.x*7.,vUv.y*15.); st=smoothstep(.47,.50,abs(fract(vUv.y*2.6+.30)-.5)*2.); fr=smoothstep(.86,.87,vUv.y);
+      if(fr>.5&&abs(fract(vUv.x*8.)-.5)>.33) discard; }
     else if(vUv.x>1.5){ q=vec2(vUv.x*16.,vUv.y*7.); st=0.; }
-    else { q=vec2(vUv.x*34.,vUv.y*7.); st=step(.62,fract(vUv.x*5.+.2)); }
-    vec3 b=mix(A,B,mix(st,1.,fr)); float k=fr>.5?.9:knit(q.yx);
-    c=lit(b,mix(vec3(.60,.34,.58),vec3(.78,.60,.76),st),N,V,14.,.05)*(.70+.38*k);
+    else { q=vec2(vUv.x*44.,vUv.y*7.); float s1=fract(vUv.x*11.+.06*sin(vUv.y*6.283)+.25); st=smoothstep(.0,.03,s1)*(1.-smoothstep(.5,.53,s1)); }
+    vec3 b=mix(A,B,fr>.5?0.:st); float k=fr>.5?.9:knit(q.yx);
+    c=lit(b,mix(vec3(.62,.46,.80),vec3(.80,.66,.84),st),N,V,14.,.05)*(.72+.36*k);
   } else if(vM<2.5){
-    c=lit(vec3(.655,.53,1.),vec3(.50,.40,.72),N,V,46.,.55);
-    float lace=smoothstep(.030,.024,abs(vO.x))*smoothstep(.06,.09,vO.z)*step(vO.z,.17)*step(.16,vO.y);
-    c=mix(c,vec3(1.,.95,.98),lace*step(.45,fract(vO.z*34.)));
+    c=lit(vec3(.925,.355,.525),vec3(.58,.32,.55),N,V,46.,.5);
+    float lace=smoothstep(.034,.027,abs(vO.x))*smoothstep(.06,.09,vO.z)*step(vO.z,.18)*step(.16,vO.y);
+    c=mix(c,vec3(1.,.95,.97),lace*step(.45,fract(vO.z*32.)));
   } else if(vM<3.5){
     c=lit(vec3(1.,.97,.98)*(.90+.16*ns(vUv*vec2(60.,16.))),vec3(.74,.60,.80),N,V,8.,.04);
   } else if(vM<4.5){
     float e=.5+.5*N.y; vec3 s=mix(vec3(.34,.34,.52),vec3(.93,.95,1.),smoothstep(.25,.95,e));
     c=s+vec3(1.)*pow(max(dot(N,normalize(vec3(-.46,.72,.52)+V)),0.),30.)*.9+.18*pow(1.-abs(dot(N,V)),2.);
-  } else if(vM<5.5) c=lit(vec3(.97,.90,.95),vec3(.6,.5,.7),N,V,10.,.05);
-  else {
-    if(dot(N,V)<0.) N=-N;
-    if(vM<6.1){ c=lit(mix(vec3(.80,.66,1.),vec3(.66,.52,1.),vUv.y),vec3(.52,.40,.76),N,V,30.,.22)*(.88+.12*cos(vUv.x*75.4)); }
-    else if(vM<6.3) c=lit(vec3(1.,.90,.97),vec3(.74,.55,.80),N,V,20.,.08);
-    else if(vM<6.6) c=lit(vec3(1.,.97,.98)*(.90+.16*ns(vUv*vec2(170.,12.))),vec3(.74,.60,.80),N,V,8.,.04);
-    else if(vO.y>1.) c=lit(vec3(1.,.38,.53)*(vM>7.1?.92:1.),vec3(.66,.34,.58),N,V,36.,.45);
-    else c=lit(vec3(.70,.54,1.),vec3(.48,.36,.72),N,V,40.,.5);
-  }
+  } else if(vM<5.5) c=lit(vec3(.72,.22,.40),vec3(.55,.30,.50),N,V,10.,.05);
+  else if(vM<6.5){ // мех: мягкие завитки (в сетке) и мелкий пух
+    float s=ns(vO.zy*95.+ns(vO.yz*30.)*3.)*.6+ns(vO.yx*70.)*.4, f=pow(1.-clamp(dot(N,V),0.,1.),1.4);
+    c=lit(mix(vec3(.755,.640,1.),vec3(.850,.765,1.),s),vec3(.72,.60,.90),N,V,5.,.02)+vec3(.12,.10,.15)*f;
+  } else if(vM<7.5) c=lit(vec3(.610,.445,.975),vec3(.56,.42,.80),N,V,42.,.5);
+  else if(vM<8.5) c=lit(vec3(.750,.620,1.),vec3(.62,.48,.82),N,V,14.,.05)*(.84+.20*knit(vec2(vUv.y*9.,vUv.x*22.)));
+  else if(vM<9.5) c=lit(vec3(1.,.935,.905),vec3(.76,.60,.78),N,V,10.,.04)*(.86+.14*cos(vUv.x*TAU*13.));
+  else { int k=int(vM-9.5); vec3 b=PA[k]; if(dot(N,V)<0.) N=-N; c=lit(b,vec3(.62,.46,.68),N,V,k==5?30.:18.,k==5?.6:.16); }
   float a=uAlpha;
   if(uRefl>.5){ a*=.27*smoothstep(-uRd,-.0,vW.y); c=mix(c,vec3(.42,.34,.78),.35); }
   vec3 hi=max(c-.86,0.); c=min(c,.86)+.14*(1.-exp(-hi*8.)); o=vec4(clamp(c,0.,1.)*a,a);
-}`;
-  // частицы: 0 — снежок и ледяная крошка, 1 — звёздочка, 2 — сердечко, 3 — «z»
+}`.replace(/TAU/g, '6.2832');
+  // частицы: 0 — снежок и ледяная крошка, 1 — звёздочка, 2 — сердечко, 3 — «z», 4 — нота, 5 — капля, 6 — облачко пара, 7 — снежинка, 8 — огонёк свечи, 9 — конфетти
   const PVS = `#version 300 es
 precision highp float; layout(location=0) in vec4 a; layout(location=1) in vec4 b; uniform mat4 uP; uniform float uS; out vec4 vB;
 void main(){ gl_Position=uP*vec4(a.xyz,1.); gl_PointSize=max(1.,a.w*uS/gl_Position.w); vB=b; }`;
@@ -298,15 +354,20 @@ void main(){ gl_Position=uP*vec4(a.xyz,1.); gl_PointSize=max(1.,a.w*uS/gl_Positi
 precision highp float; in vec4 vB; out vec4 o;
 float seg(vec2 p, vec2 a, vec2 b){ vec2 q=p-a, c=b-a; return length(q-c*clamp(dot(q,c)/dot(c,c),0.,1.)); }
 void main(){
-  vec2 q=(gl_PointCoord-.5)*2.; q.y=-q.y; float t=vB.x, d; vec3 c;
+  vec2 q=(gl_PointCoord-.5)*2.; q.y=-q.y; float t=vB.x, d, al=1.; vec3 c;
   float r=vB.w, cs=cos(r), sn=sin(r); q=mat2(cs,-sn,sn,cs)*q;
   if(t<.5){ d=length(q)-.55; c=vec3(.93,.95,1.); }
   else if(t<1.5){ vec2 a=abs(q); d=pow(a.x+.001,.55)+pow(a.y+.001,.55)-.98; d*=.6; c=vec3(1.,.88,.54); }
-  else if(t<2.5){ q=q*1.25+vec2(0.,.12); q.x=abs(q.x); d=q.y+q.x>1.?length(q-vec2(.25,.75))-.3536:min(length(q-vec2(0.,1.)),length(q-.5*max(q.x+q.y,0.)))*sign(q.x-q.y);
-    q=(gl_PointCoord-.5)*2.; q.y=-q.y; q=mat2(cs,-sn,sn,cs)*q; q=q*.72+vec2(0.,.5); q.x=abs(q.x);
+  else if(t<2.5){ q=q*.72+vec2(0.,.5); q.x=abs(q.x);
     d=q.y+q.x>1.?length(q-vec2(.25,.75))-.3536:min(length(q-vec2(0.,1.)),length(q-.5*max(q.x+q.y,0.)))*sign(q.x-q.y); c=vec3(1.,.60,.77); }
-  else { d=min(min(seg(q,vec2(-.42,.5),vec2(.42,.5)),seg(q,vec2(.42,.5),vec2(-.42,-.5))),seg(q,vec2(-.42,-.5),vec2(.42,-.5)))-.13; c=vec3(.80,.74,.99); }
-  float w=fwidth(d)+1e-3, a=(1.-smoothstep(-w,w,d))*vB.y; if(a<.004) discard; o=vec4(c*a,a);
+  else if(t<3.5){ d=min(min(seg(q,vec2(-.42,.5),vec2(.42,.5)),seg(q,vec2(.42,.5),vec2(-.42,-.5))),seg(q,vec2(-.42,-.5),vec2(.42,-.5)))-.13; c=vec3(.80,.74,.99); }
+  else if(t<4.5){ vec2 e=mat2(.94,.34,-.34,.94)*(q-vec2(-.20,-.52)); d=(length(e/vec2(.32,.23))-1.)*.23; d=min(d,seg(q,vec2(.08,-.45),vec2(.08,.62))-.075); d=min(d,seg(q,vec2(.08,.60),vec2(.48,.28))-.10); c=vec3(1.,.80,.90); }
+  else if(t<5.5){ vec2 e=q-vec2(0.,-.18); float k=clamp((q.y+.18)/.95,0.,1.); d=length(vec2(q.x,e.y-.9*k*step(0.,e.y)))-.46*(1.-k); d=min(d,length(e)-.46); c=mix(vec3(.62,.84,1.),vec3(.92,.98,1.),smoothstep(.25,-.1,length(e-vec2(-.14,.10)))); }
+  else if(t<6.5){ d=min(min(length(q-vec2(-.30,-.12))-.36,length(q-vec2(.28,-.10))-.38),length(q-vec2(0.,.18))-.44); c=vec3(.93,.92,1.); al=.75; }
+  else if(t<7.5){ float a=atan(q.y,q.x), l=length(q); a=abs(mod(a+.5236,1.0472)-.5236); vec2 e=l*vec2(cos(a),sin(a)); d=min(seg(e,vec2(0.),vec2(.82,0.)),seg(e,vec2(.46,0.),vec2(.66,.20)))-.055; c=vec3(.93,.96,1.); }
+  else if(t<8.5){ float k=clamp((q.y+.45)/1.25,0.,1.); d=length(vec2(q.x,(q.y+.45-1.05*k*step(-.45,q.y))))-.40*(1.-k); d=min(d,length(q-vec2(0.,-.45))-.40); c=mix(vec3(1.,.62,.28),vec3(1.,.95,.70),smoothstep(.34,.05,length((q-vec2(0.,-.42))*vec2(1.,.6)))); }
+  else { d=max(abs(q.x)-.62,abs(q.y)-.34); float k=fract(vB.z); c=k<.2?vec3(.72,.61,1.):k<.4?vec3(1.,.62,.77):k<.6?vec3(1.,.85,.54):k<.8?vec3(.56,.89,.75):vec3(1.); }
+  float w=fwidth(d)+1e-3, a=(1.-smoothstep(-w,w,d))*vB.y*al; if(a<.004) discard; o=vec4(c*a,a);
 }`;
 
   // ---------- видеочип ----------
@@ -329,6 +390,9 @@ void main(){
     G.body = mesh(bodyMesh());
     G.boot = mesh(bootMesh());
     G.tube = mesh(tubeMesh());
+    G.mitt = mesh(mittMesh());
+    G.props = {};
+    for (const k in PROPS) { const m = { v: [], i: [] }; PROPS[k](m); G.props[k] = mesh(m); }
     G.flat = mesh({ v: [-1, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0, 1, 0, 1, 0, 0, -1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0], i: [0, 2, 1, 1, 2, 3] });
     const ti = [];
     for (let k = 0; k < 2; k++) {
@@ -347,7 +411,7 @@ void main(){
     if (G.u) return true;
     for (const p of [G.main, G.part]) if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { if (!gl.isContextLost()) { dead = true; G.err = gl.getProgramInfoLog(p); } return false; }
     const loc = (p, names) => names.reduce((o, n) => { o[n] = gl.getUniformLocation(p, n); return o; }, {});
-    G.u = loc(G.main, ['uP', 'uM', 'uMode', 'uB', 'uPk', 'uPn', 'uA', 'uC', 'uE', 'uR', 'uRefl', 'uEye', 'uF1', 'uF2', 'uF3', 'uAlpha', 'uTint', 'uRd', 'uSk', 'uBw']);
+    G.u = loc(G.main, ['uP', 'uM', 'uMode', 'uB', 'uPk', 'uPn', 'uA', 'uC', 'uE', 'uR', 'uRefl', 'uEye', 'uF1', 'uF2', 'uF3', 'uAlpha', 'uF4', 'uTint', 'uRd', 'uMf']);
     G.pu = loc(G.part, ['uP', 'uS']);
     return true;
   }
@@ -369,199 +433,26 @@ void main(){
     return true;
   }
 
-  // ---------- поза ----------
-  // x, y, z — где стоит; ry — поворот; roll, pitch — наклон на ребре; sq — сжатие; bx, bz — изгиб; tw — скрутка;
-  // l*, r* — левая и правая (для зрителя) рука: r — подъём (0 — вниз, 3,1 — вверх), f — вперёд; hug — обнимает себя;
-  // f1*, f2* — левая и правая ножка: x, y, z — сдвиг, a — разворот носка, p — носок вверх;
-  // eo, ej, es — глаза открыты / радостные / закрыты; mc, mo, oo — улыбка, рот открыт, «о»; ck — румянец; lx, ly — взгляд; zoom — ближе
-  const REST_POSE = { x: 0, y: 0, z: 0, ry: 0, roll: 0, pitch: 0, sq: 0, bx: 0, bz: 0, tw: 0, lr: 0.8, lf: 0.06, rr: 0.8, rf: 0.06, hug: 0,
-    f1x: 0, f1y: 0, f1z: 0, f1a: -0.62, f1p: 0, f2x: 0, f2y: 0, f2z: 0, f2a: 0.62, f2p: 0,
-    eo: 1, ej: 0, es: 0, mc: 0.8, mo: 0, oo: 0, ck: 0.62, lx: 0, ly: 0, zoom: 1, al: 1 }; // al — видна ли (проявляется)
-  const MOODS = {
-    idle: {},
-    joy: { eo: 0, ej: 1, mc: 1.15, ck: 0.95, lr: 1.0, rr: 1.0 },
-    cheer: { eo: 0, ej: 1, mo: 1, ck: 1, lr: 2.35, rr: 2.35 },
-    love: { eo: 0, ej: 1, mc: 1.1, ck: 1, hug: 1 },
-    calm: { eo: 0.82, mc: 0.62, ck: 0.7, hug: 0.35 },
-    sleep: { eo: 0, es: 1, mc: 0, oo: 0.42, ck: 0.7, lr: 0.62, rr: 0.62, bz: 0.13, bx: 0.07, roll: 0.02, ly: -0.012 },
-  };
-  const KEYS = Object.keys(REST_POSE);
+  // ---------- поза: мерки, настроения и движения — в 20-moves.js ----------
+  const REST_POSE = ZEF_REST, MOODS = ZEF_MOODS, ACTS = ZEF_ACTS, KEYS = Object.keys(REST_POSE);
   let mood = 'idle', M0 = Object.assign({}, REST_POSE); // настроение плавно переходит
   let P = Object.assign({}, REST_POSE);
-
-  // ---------- движения: за t секунд поправляют позу P ----------
-  const arms = (P, k, r, f) => { P.lr = mix(P.lr, r, k); P.rr = mix(P.rr, r, k); P.lf = mix(P.lf, f || 0, k); P.rf = mix(P.rf, f || 0, k); };
-  const happy = (P, k, open) => { P.eo *= 1 - k; P.es *= 1 - k; P.ej = mix(P.ej, 1, k); P.ck = mix(P.ck, 1, k); P.mo = mix(P.mo, open == null ? 1 : open, k); P.oo *= 1 - k; };
-  // шаг на коньках: ph — фаза толчков, k — сила, dir — куда едем (1 — вправо)
-  const stroke = (P, ph, k, dir) => {
-    const a = Math.sin(ph), l = Math.max(0, a), r = Math.max(0, -a);
-    P.f1x -= l * 0.16 * k; P.f1z -= l * 0.2 * k; P.f1y += l * 0.05 * k; P.f1a -= l * 0.4 * k; P.f1p -= l * 0.35 * k;
-    P.f2x += r * 0.16 * k; P.f2z -= r * 0.2 * k; P.f2y += r * 0.05 * k; P.f2a += r * 0.4 * k; P.f2p -= r * 0.35 * k;
-    P.roll += a * 0.1 * k * -1; P.lr += (0.35 + 0.35 * a) * k; P.rr += (0.35 - 0.35 * a) * k; P.lf -= a * 0.5 * k; P.rf += a * 0.5 * k;
-    P.pitch += 0.07 * k; P.sq -= 0.02 * k * Math.abs(Math.cos(ph));
-    void dir;
-  };
-  // прыжок: с t0, высота h, время полёта T; возвращает долю полёта (0…1)
-  const jump = (P, t, t0, T, h) => {
-    const a = bump(t, t0 - 0.26, t0 - 0.06, t0 - 0.02, t0 + 0.08); // присед
-    P.sq -= 0.17 * a; P.pitch += 0.05 * a;
-    const k = clamp((t - t0) / T, 0, 1);
-    P.y += h * 4 * k * (1 - k);
-    const fl = bump(t, t0, t0 + 0.1, t0 + T - 0.12, t0 + T);
-    P.sq += 0.06 * bump(t, t0, t0 + 0.08, t0 + 0.12, t0 + T * 0.6);
-    P.f1p -= 0.45 * fl; P.f2p -= 0.45 * fl;
-    return k;
-  };
-  const ACTS = {
-    // 10: разбег, прыжок с двумя оборотами, ласточка, руки вверх
-    axel: { d: 3.6, h: 0.54, f(t, P) {
-      const run = bump(t, 0, 0.2, 0.85, 1.05);
-      stroke(P, t * 9, run, -1);
-      P.x += -0.34 * S(t, 0, 0.7) + 0.5 * S(t, 0.75, 1.75) - 0.16 * S(t, 2.3, 3.2);
-      P.ry += -0.5 * bump(t, 0.05, 0.35, 0.8, 1.0);
-      const k = jump(P, t, 1.05, 0.74, 0.54);
-      P.ry += TAU * 2 * S(k, 0.02, 0.98);
-      const tight = bump(t, 1.08, 1.2, 1.58, 1.76);
-      P.hug = mix(P.hug, 1, tight);
-      const land = bump(t, 1.76, 1.95, 2.35, 2.7);
-      P.f2z -= 0.3 * land; P.f2y += 0.17 * land; P.f2x += 0.05 * land; P.f2p -= 0.7 * land; P.pitch += 0.1 * land;
-      arms(P, land, 1.65, 0);
-      arms(P, bump(t, 2.5, 2.75, 3.2, 3.6), 2.75, 0.1);
-      happy(P, bump(t, 1.4, 1.6, 3.2, 3.6));
-      }, ev: [[1.05, 'ice', 8], [1.79, 'ice', 14], [1.85, 'star', 6], [2.6, 'star', 5]] },
-    // 9: прыжок с полным оборотом
-    turn: { d: 2.4, h: 0.44, f(t, P) {
-      const w = bump(t, 0.05, 0.35, 0.45, 0.6);
-      P.tw += 0.35 * w; P.ry += 0.4 * w; P.lf -= 0.4 * w; P.rf += 0.8 * w;
-      const k = jump(P, t, 0.55, 0.62, 0.44);
-      P.ry -= TAU * S(k, 0.02, 0.98);
-      arms(P, bump(t, 0.6, 0.72, 0.95, 1.12), 0.9, 0.5);
-      arms(P, bump(t, 1.12, 1.35, 1.85, 2.3), 2.6, 0.1);
-      happy(P, bump(t, 0.6, 0.8, 1.9, 2.4));
-      }, ev: [[0.55, 'ice', 6], [1.17, 'ice', 12], [1.25, 'star', 7]] },
-    // 8: пируэт, шарф разлетается
-    spin: { d: 3.0, f(t, P) {
-      const w = bump(t, 0, 0.35, 0.4, 0.6);
-      P.tw -= 0.5 * w; P.ry -= 0.35 * w; P.lf += 0.8 * w; P.rf -= 0.4 * w;
-      P.ry += TAU * 4 * (S(t, 0.35, 2.35) * 0.55 + S(t, 0.6, 2.0) * 0.45);
-      const up = bump(t, 0.5, 0.9, 1.7, 2.3);
-      arms(P, up, 1.5 + 1.45 * S(t, 0.95, 1.35), 0);
-      P.sq += 0.05 * up; P.f2x -= 0.1 * up; P.f2y += 0.14 * up; P.f2z -= 0.06 * up;
-      arms(P, bump(t, 2.25, 2.45, 2.6, 3.0), 1.5, 0.2);
-      happy(P, bump(t, 0.6, 0.9, 2.6, 3.0), 0.8);
-      }, ev: [[0.9, 'ice', 6], [1.2, 'star', 4], [2.2, 'ice', 8], [2.3, 'star', 5]] },
-    // 7: подскок с поднятыми руками
-    hop: { d: 1.7, h: 0.3, f(t, P) {
-      jump(P, t, 0.34, 0.5, 0.3); jump(P, t, 1.0, 0.36, 0.16);
-      arms(P, bump(t, 0.15, 0.4, 1.2, 1.6), 2.6, 0.1);
-      happy(P, bump(t, 0.1, 0.3, 1.3, 1.7));
-      }, ev: [[0.8, 'ice', 7], [0.85, 'star', 4], [1.36, 'ice', 4]] },
-    // 6: проехалась туда и обратно
-    glide: { d: 2.8, f(t, P) {
-      const k = bump(t, 0, 0.3, 2.3, 2.7);
-      P.x += 0.3 * Math.sin(t / 2.8 * TAU) * S(t, 0, 0.3);
-      P.ry += 0.75 * Math.cos(t / 2.8 * TAU) * bump(t, 0, 0.35, 2.3, 2.8);
-      stroke(P, t * 5.6, 0.85 * k, 1);
-      happy(P, bump(t, 0.3, 0.6, 2.2, 2.7), 0);
-      }, ev: [[1.0, 'ice', 4], [2.4, 'ice', 5]] },
-    // 5: два кивка
-    nod: { d: 1.7, f(t, P) {
-      const k = bump(t, 0.05, 0.25, 0.3, 0.5) + bump(t, 0.55, 0.75, 0.8, 1.05);
-      P.bz += 0.2 * k; P.ly -= 0.02 * k; P.sq -= 0.03 * k;
-      happy(P, bump(t, 0.1, 0.3, 1.3, 1.7), 0); P.rr += 0.9 * bump(t, 0.1, 0.35, 1.2, 1.6); P.rf += 0.8 * bump(t, 0.1, 0.35, 1.2, 1.6);
-      } },
-    // 4: поскользнулась, замахала руками, удержалась
-    slip: { d: 2.6, f(t, P) {
-      const k = bump(t, 0.1, 0.25, 1.1, 1.6);
-      P.roll += 0.2 * Math.sin(t * 9.5) * k; P.x += 0.06 * Math.sin(t * 9.5 + 0.6) * k; P.pitch -= 0.12 * k;
-      P.lr = mix(P.lr, 1.7 + 0.9 * Math.sin(t * 17), k); P.rr = mix(P.rr, 1.7 + 0.9 * Math.sin(t * 17 + 2.2), k);
-      P.f1z += 0.13 * Math.sin(t * 9.5) * k; P.f2z -= 0.13 * Math.sin(t * 9.5) * k;
-      P.oo = mix(P.oo, 1, bump(t, 0.1, 0.2, 1.0, 1.25)); P.eo = mix(P.eo, 1.12, k); P.ej *= 1 - k;
-      const e = bump(t, 1.5, 1.8, 2.2, 2.6); happy(P, e, 0.7); P.sq -= 0.06 * bump(t, 1.35, 1.5, 1.6, 1.85);
-      }, ev: [[0.3, 'ice', 5], [0.8, 'ice', 5], [1.7, 'heart', 2]] },
-    // 3: вздохнула и улыбнулась
-    sigh: { d: 2.8, f(t, P) {
-      P.sq += 0.05 * bump(t, 0.05, 0.6, 0.65, 0.95) - 0.09 * bump(t, 0.8, 1.2, 1.5, 2.1);
-      P.bz += 0.12 * bump(t, 0.8, 1.2, 1.5, 2.0); P.ly -= 0.02 * bump(t, 0.8, 1.1, 1.5, 1.9);
-      P.oo = mix(P.oo, 0.55, bump(t, 0.8, 1.0, 1.25, 1.5));
-      const e = bump(t, 1.8, 2.1, 2.4, 2.8); happy(P, e, 0); P.hug = mix(P.hug, 1, bump(t, 1.6, 2.0, 2.3, 2.8));
-      }, ev: [[1.9, 'heart', 3]] },
-    // 2: подъехала ближе, погладила воздух — «всё хорошо»
-    comfort: { d: 3.4, f(t, P) {
-      const k = bump(t, 0, 0.6, 2.7, 3.4);
-      P.zoom += 0.13 * k; P.bz += 0.1 * k; P.bx += 0.07 * Math.sin(t * 2.6) * k;
-      P.rr = mix(P.rr, 1.5 + 0.28 * Math.sin(t * 6), bump(t, 0.3, 0.6, 2.4, 2.8)); P.rf = mix(P.rf, 0.7, k);
-      happy(P, bump(t, 0.3, 0.6, 2.8, 3.3), 0);
-      }, ev: [[0.7, 'heart', 2], [1.6, 'heart', 2]] },
-    // 1: крепко обняла
-    hug: { d: 3.8, f(t, P) {
-      const k = bump(t, 0, 0.6, 3.1, 3.8);
-      P.zoom += 0.22 * k; P.hug = mix(P.hug, 1, k); P.roll += 0.055 * Math.sin(t * 2.4) * k; P.sq -= 0.05 * k * (0.6 + 0.4 * Math.sin(t * 4.8));
-      happy(P, k, 0);
-      }, ev: [[0.7, 'heart', 3], [1.6, 'heart', 3], [2.5, 'heart', 2]] },
-    // день отдыха: потянулась и зевнула
-    yawn: { d: 3.0, f(t, P) {
-      const k = bump(t, 0.1, 0.7, 1.4, 1.9);
-      P.sq += 0.07 * k; arms(P, k, 2.7, -0.2); P.bz -= 0.1 * k;
-      P.eo *= 1 - bump(t, 0.2, 0.5, 2.4, 2.9); P.es = mix(P.es, 1, bump(t, 0.2, 0.5, 2.4, 2.9)); P.ej *= 1 - bump(t, 0.2, 0.5, 2.4, 2.9);
-      P.oo = mix(P.oo, 1.5, bump(t, 0.3, 0.7, 1.3, 1.7)); P.mo *= 1 - bump(t, 0.2, 0.5, 1.5, 1.8);
-      P.bx += 0.1 * bump(t, 1.8, 2.2, 2.4, 2.9);
-      }, ev: [[2.0, 'z', 2]] },
-    wave: { d: 2.4, f(t, P) {
-      const k = bump(t, 0.05, 0.4, 1.9, 2.4);
-      P.rr = mix(P.rr, 2.45 + 0.42 * Math.sin(t * 11), k); P.rf = mix(P.rf, 0.12, k); P.bx -= 0.06 * k; P.roll += 0.03 * k;
-      happy(P, bump(t, 0.1, 0.35, 1.9, 2.4), 0.85);
-      } },
-    // прикатилась издалека и затормозила
-    enter: { d: 2.0, f(t, P, o) {
-      const s = o.from || -1, D = o.dist || (host ? (s < 0 ? host.ox : host.W - host.ox) / host.px + 0.6 : 1.6), k = 1 - S(t, 0, 1.25) * 0.85 - S(t, 0.7, 1.5) * 0.15;
-      P.x += s * D * k; P.ry += -s * 0.95 * (1 - S(t, 0.95, 1.4));
-      stroke(P, t * 8, 1 - S(t, 0.7, 1.05), -s);
-      const br = bump(t, 0.95, 1.15, 1.3, 1.65);
-      P.roll += -s * 0.17 * br; P.f1a += 0.6 * br * -s; P.f2a += 0.6 * br * -s; arms(P, br, 1.25, 0);
-      happy(P, bump(t, 1.1, 1.35, 1.6, 2.0));
-      }, ev: [[1.08, 'ice', 12], [1.2, 'ice', 8]] },
-    // круг по катку: уехала вправо, развернулась и вернулась
-    lap: { d: 4.6, f(t, P, o) {
-      const D = o.dist || (host ? clamp((host.W - host.ox) / host.px - 0.5, 0.3, 2.4) : 1.5), a = S(t, 0.1, 4.0) * TAU, k = bump(t, 0, 0.35, 3.5, 4.1);
-      P.x += D * 0.5 * (1 - Math.cos(a)); P.z -= 0.9 * Math.sin(a) * 0.55;
-      P.ry += k * (Math.atan2(Math.sin(a), -Math.cos(a) * 0.45) + 0) * bump(t, 0.1, 0.5, 3.4, 4.0);
-      stroke(P, t * 6.4, k, 1);
-      happy(P, bump(t, 0.3, 0.7, 3.8, 4.4), 0.6);
-      }, ev: [[1.0, 'ice', 4], [2.1, 'ice', 6], [3.9, 'ice', 9]] },
-    // заставка «Шкала»: доехала до начала шкалы, потом вместе с огоньком — до оценки
-    ride: { d: 4.6, f(t, P, o) {
-      const D = o.dist || 2, g = Math.pow(clamp((t - 2.45) / 1.55, 0, 1), 0.86), b = g * g * (3 - 2 * g);
-      P.x += -D + D * b;
-      P.y += t < 0.42 ? 1.6 * (1 - (t / 0.42) * (t / 0.42)) : 0; P.al *= S(t, 0, 0.13); // спрыгнула сверху: проявляется в прыжке, поле её не обрезает
-      P.ry += 0.95 * bump(t, 2.2, 2.55, 3.7, 4.05);
-      arms(P, bump(t, 0, 0.05, 0.4, 0.75), 2.2, 0);
-      stroke(P, t * 7.5, bump(t, 2.4, 2.65, 3.5, 3.9), 1);
-      P.roll += 0.13 * bump(t, 3.7, 3.95, 4.05, 4.4);
-      P.lx += 0.025 * bump(t, 1.4, 1.7, 2.2, 2.5);
-      happy(P, bump(t, 2.5, 2.8, 4.1, 4.6), 0.7);
-      }, ev: [[0.42, 'ice', 10], [3.95, 'ice', 10]] },
-    // мелочи, пока её никто не трогает
-    look: { d: 2.6, f(t, P, o) { const s = o.s || 1, k = bump(t, 0, 0.3, 1.7, 2.2); P.lx += 0.03 * s * k; P.ry += 0.3 * s * bump(t, 0.1, 0.5, 1.7, 2.3); P.ly += 0.008 * k; } },
-    tilt: { d: 2.4, f(t, P, o) { const k = bump(t, 0, 0.4, 1.6, 2.2); P.bx += 0.13 * (o.s || 1) * k; P.ck = mix(P.ck, 0.95, k); P.mc += 0.35 * k; } },
-    scarf: { d: 2.4, f(t, P) { const k = bump(t, 0.05, 0.45, 1.7, 2.2); P.hug = mix(P.hug, 0.95, k); P.sq -= 0.035 * bump(t, 0.6, 0.75, 0.85, 1.05) + 0.035 * bump(t, 1.1, 1.25, 1.35, 1.55); P.ly -= 0.014 * k; P.mc += 0.3 * k; } },
-    shuffle: { d: 2.2, f(t, P, o) { const s = o.s || 1, k = bump(t, 0, 0.3, 1.7, 2.1); P.x += 0.1 * s * Math.sin(t / 2.2 * TAU) * k; P.ry += 0.3 * s * Math.cos(t / 2.2 * TAU) * k; stroke(P, t * 6, 0.4 * k, s); } },
-    oops: { d: 1.0, f(t, P) { const k = bump(t, 0, 0.08, 0.35, 0.7); P.oo = mix(P.oo, 0.9, k); P.eo = mix(P.eo, 1.1, k * (1 - P.es)); P.ej *= 1 - k; P.mo *= 1 - k; arms(P, k, 1.35, 0); happy(P, bump(t, 0.45, 0.6, 0.75, 1.0), 0.6); } },
-  };
-  let act = null, queue = [], scripted = null, fade = null, camZ = 1; // camZ — камера отъезжает, если в прыжке голова не поместится в поле
+  let act = null, queue = [], scripted = null, fade = null, camZ = 1, pad = 0, edge = [0, 0]; // camZ — камера отъезжает, если в прыжке голова не поместится в поле
+  let prop = '', flame = 0; // что в руках; горит ли свечка
+  const room = () => (host ? { l: host.ox / host.px, r: (host.W - host.ox) / host.px } : { l: 1, r: 2 }); // сколько места слева и справа
 
   // ---------- физика ----------
   const spring = (v) => ({ x: v || 0, v: 0 });
   const step = (s, to, k, d, dt) => { s.v += ((to - s.x) * k - s.v * d) * dt; s.x += s.v * dt; };
-  let sq, bX, bZ, tW, dent, sF, sT, sX, sZ, bW, T, // s* — юбка: взлёт, скрутка, снос; bW — бант
-    prev, tails, parts, clockIdle, blink, seed;
+  let sq, bX, bZ, tW, dent, mB, mA, mO, mT, T, // m* — наушники: подпрыгивают вместе, вразнобой, разлетаются, отстают в повороте
+    prev, tails, parts, blink, seed, glance, next, trick, bags; // glance — глаза сами чуть перебегают; next, trick — когда чем-нибудь заняться и когда показать трюк
   const PMAX = 90, SNOW = 24;
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // свои случайные: сцена заставки повторяется
   function reset() {
     sq = spring(); bX = spring(); bZ = spring(); tW = spring(); dent = spring(); dent.p = [0, 0, BR]; dent.n = [0, 0, -1]; dent.on = 0;
-    sF = spring(); sT = spring(); sX = spring(); sZ = spring(); bW = spring();
-    T = 0; prev = null; parts = []; clockIdle = 0; blink = { at: 1.6, t: -1 }; seed = 20261222;
-    act = null; queue = []; scripted = null; fade = null; tails = null; camZ = 1;
+    mB = spring(); mA = spring(); mO = spring(); mT = spring();
+    T = 0; prev = null; parts = []; blink = { at: 1.6, t: -1 }; seed = 20261222; glance = { x: 0, y: 0, tx: 0, ty: 0, at: 2.4 }; next = 4.5; trick = 45; bags = {};
+    act = null; queue = []; scripted = null; fade = null; tails = null; camZ = 1; pad = 0; prop = ''; flame = 0; flip = 1;
   }
   // та же деформация, что в шейдере: где окажется точка тела
   function deform(p) {
@@ -586,60 +477,123 @@ void main(){
   const mul = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
   const inBody = (p) => { const d = deform(p); return mul(RM, [d[0], d[1] + HIP, d[2]]); };
 
+  let flip = 1; // сердечки — по очереди слева и справа
   function emit(type, n) {
-    const kind = { ice: 0, star: 1, heart: 2, z: 3 }[type];
-    for (let i = 0; i < n && parts.length < PMAX; i++) {
-      if (kind === 0) {
+    const q = room(), z = 1.16;
+    const add = (p) => {
+      if (parts.length >= PMAX) return;
+      if (p.k > 0 && p.k < 5) { const m = p.s * 0.55 + 0.11; p.x = clamp(p.x, m - q.l / z, Math.max(m - q.l / z, q.r / z - m)); if (p.x < -q.l / z + m + 0.02) p.vx = Math.max(0, p.vx || 0); } // сердечки и звёздочки — целиком в поле
+      parts.push(Object.assign({ vx: 0, vy: 0, vz: 0, g: 0, t: 0, r: 0, w: 0 }, p));
+    };
+    const at = (u, v, w) => inBody([u, v, w === undefined ? front(u, v) : w]);
+    for (let i = 0; i < n; i++) {
+      if (type === 'ice') {
         const a = rand() * TAU, v = 0.5 + rand() * 1.1;
-        parts.push({ k: 0, x: P.x + Math.cos(a) * 0.16, y: 0.02, z: P.z + Math.sin(a) * 0.12 + 0.05, vx: Math.cos(a) * v, vy: 0.5 + rand() * 1.1, vz: Math.sin(a) * v * 0.5, g: -4.2, s: 0.028 + rand() * 0.034, t: 0, d: 0.45 + rand() * 0.3, r: 0, w: 0 });
-      } else if (kind === 1) {
-        const a = -0.35 + rand() * 3.85, R1 = 0.6 + rand() * 0.25;
-        parts.push({ k: 1, x: P.x + Math.cos(a) * R1, y: 1.15 + Math.sin(a) * 0.72, z: 0.1, vx: Math.cos(a) * 0.25, vy: 0.18, vz: 0, g: 0, s: 0.13 + rand() * 0.13, t: -i * 0.09, d: 0.95, r: rand() * 0.5, w: 1.1 });
-      } else if (kind === 2) {
+        add({ k: 0, x: P.x + Math.cos(a) * 0.18, y: 0.02, z: P.z + Math.sin(a) * 0.12 + 0.05, vx: Math.cos(a) * v, vy: 0.5 + rand() * 1.1, vz: Math.sin(a) * v * 0.5, g: -4.2, s: 0.028 + rand() * 0.034, d: 0.45 + rand() * 0.3 });
+      } else if (type === 'star') {
+        const a = -0.35 + rand() * 3.85, R1 = 0.72 + rand() * 0.22;
+        add({ k: 1, x: P.x + Math.cos(a) * R1, y: 1.12 + P.y + Math.sin(a) * 0.68, z: 0.1, vx: Math.cos(a) * 0.25, vy: 0.18, s: 0.13 + rand() * 0.13, t: -i * 0.09, d: 0.95, r: rand() * 0.5, w: 1.1 });
+      } else if (type === 'heart') {
+        const s = (flip = -flip);
+        add({ k: 2, x: P.x + s * (0.60 + rand() * 0.16), y: 1.0 + rand() * 0.4, z: 0.2, vx: s * 0.06, vy: 0.36, s: 0.15 + rand() * 0.1, t: -i * 0.25, d: 1.5, r: (rand() - 0.5) * 0.5, sway: rand() * 6 });
+      } else if (type === 'z') {
+        const a = at(0.30, 1.05, 0.2);
+        add({ k: 3, x: a[0] + 0.12 + i * 0.06, y: a[1] + 0.08, z: 0.1, vx: 0.16, vy: 0.27, s: 0.13 + 0.035 * i, t: -i * 0.75, d: 2.2, r: -0.12 });
+      } else if (type === 'note') {
         const s = rand() < 0.5 ? -1 : 1;
-        parts.push({ k: 2, x: P.x + s * (0.42 + rand() * 0.2), y: 1.05 + rand() * 0.4, z: 0.2, vx: s * 0.06, vy: 0.36, vz: 0, g: 0, s: 0.15 + rand() * 0.1, t: -i * 0.25, d: 1.5, r: (rand() - 0.5) * 0.5, w: 0, sway: rand() * 6 });
-      } else {
-        parts.push({ k: 3, x: P.x + 0.4 + i * 0.06, y: 1.62, z: 0.1, vx: 0.16, vy: 0.27, vz: 0, g: 0, s: 0.13 + 0.035 * i, t: -i * 0.75, d: 2.2, r: -0.12, w: 0 });
+        add({ k: 4, x: P.x + s * (0.62 + rand() * 0.12), y: 1.15 + rand() * 0.25, z: 0.2, vx: s * 0.05, vy: 0.30, s: 0.17 + rand() * 0.05, d: 1.9, r: (rand() - 0.5) * 0.4, sway: rand() * 6 });
+      } else if (type === 'drop') {
+        const s = i % 2 ? -1 : 1, a = at(0.30 * s, 1.0, 0.24);
+        add({ k: 5, x: a[0] + 0.04 * s, y: a[1], z: a[2], vx: s * (0.35 + rand() * 0.25), vy: 0.7 + rand() * 0.3, g: -3.2, s: 0.10, t: -i * 0.09, d: 0.75 });
+      } else if (type === 'puff') {
+        const a = at(0.02, FACE - 0.15, BR + 0.06), c = Math.cos(P.ry), n = Math.sin(P.ry), v = 0.36 + rand() * 0.2;
+        add({ k: 6, x: a[0], y: a[1], z: a[2] + 0.05, vx: n * v + (0.26 + rand() * 0.16) * (i % 2 ? -1 : 1) * c, vy: 0.02 + rand() * 0.08, vz: c * v * 0.6, s: 0.10 + rand() * 0.05, grow: 1.1, t: -i * 0.08, d: 0.95, r: (rand() - 0.5) * 0.8, soft: 0.8 });
+      } else if (type === 'steam') {
+        const a = at((i ? 0.03 : -0.03), 0.46, 0.62);
+        add({ k: 6, x: a[0], y: a[1], z: a[2], vx: 0.03 * (i ? 1 : -1), vy: 0.24, s: 0.07, grow: 0.9, t: -i * 0.18, d: 1.1, r: rand(), soft: 0.55, sway: rand() * 6 });
+      } else if (type === 'flake') {
+        const s = i % 2 ? -1 : 1;
+        add({ k: 7, x: P.x + s * (0.5 + rand() * 0.25), y: 1.75, z: 0.2, vx: s * 0.03, vy: -0.42, s: 0.13 + rand() * 0.04, t: -i * 0.2, d: 1.9, w: 0.8, sway: rand() * 6 });
+      } else if (type === 'land') { // снежинка летит на варежку, лежит и тает
+        const a = at(0.68, 0.40, 0.36);
+        add({ k: 7, x: a[0] + 0.05, y: a[1] + 1.02, z: a[2] + 0.05, vx: 0, vy: -0.62, s: 0.17, d: 3.0, w: 0.9, land: a[1] + 0.02 });
+      } else if (type === 'gift') { // сердечко на протянутых варежках
+        const a = at(0, 0.46, 0.86);
+        add({ k: 2, x: a[0], y: a[1] + 0.10, z: a[2] + 0.06, vy: 0.035, s: 0.34, d: 2.4, pop: 1 });
+      } else if (type === 'kiss') {
+        const a = at(0.03, 0.66, 0.6);
+        add({ k: 2, x: a[0], y: a[1], z: a[2], vx: 0.42, vy: 0.16, vz: 1.1, s: 0.13, grow: 1.5, d: 1.35, r: -0.2, sway: 1 });
+      } else if (type === 'conf') {
+        const a = -Math.PI / 2 + (rand() - 0.5) * 2.3, v = 1.7 + rand() * 1.3;
+        add({ k: 9, x: P.x + (rand() - 0.5) * 0.5, y: 1.3 + P.y, z: 0.15, vx: Math.sin(a + Math.PI / 2) * v * 0.6, vy: Math.cos(a + Math.PI / 2) * v * 0.55 + 0.6, g: -2.1, drag: 1.5, s: 0.075 + rand() * 0.035, d: 1.5 + rand() * 0.5, r: rand() * 6, w: (rand() - 0.5) * 14, c: rand() });
+      } else if (type === 'five') {
+        const m = hands[act && act.o.s < 0 ? 0 : 1], a = i / n * TAU + 0.3;
+        add({ k: 1, x: m[0] + Math.cos(a) * 0.12, y: m[1] + 0.05 + Math.sin(a) * 0.12, z: m[2] + 0.1, vx: Math.cos(a) * 0.55, vy: Math.sin(a) * 0.55, s: 0.12 + rand() * 0.06, d: 0.55, r: a, w: 2 });
+      } else if (type === 'orbit') { // звёздочки кружат над головой
+        add({ k: 1, s: 0.15, x: 0, y: 0, z: 0, d: 2.5, orb: i / n * TAU, r: 0.3 * i, w: 1.5 });
       }
     }
   }
+  const pick = (k, list) => { // по очереди вперемешку: пока не показала всё, не повторяется
+    let b = bags[k];
+    if (!b || !b.length) { b = bags[k] = list.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)), t = b[i]; b[i] = b[j]; b[j] = t; } if (b.length > 1 && b[b.length - 1] === bags[k + '!']) b.reverse(); }
+    if (b.length > 1 && b[b.length - 1] === bags[k + '!']) b.unshift(b.pop());
+    return (bags[k + '!'] = b.pop());
+  };
+  const IDLE = ['look', 'tilt', 'scarf', 'shuffle', 'muff', 'hum', 'warm', 'toe', 'wink', 'kick', 'snow', 'cheek', 'aww'], TRICKS = ['spin', 'hop', 'turn', 'swan', 'dance', 'glide', 'leap'];
+  let temper = null; // чем занята сегодня: {idle: [ещё мелочи], calm: не показывать трюки}
 
   function advance(dt) { // один шаг времени
     T += dt;
     // настроение — плавно
     const to = MOODS[mood] || MOODS.idle, km = 1 - Math.exp(-dt * 7);
     for (const k of KEYS) { const v = to[k] === undefined ? REST_POSE[k] : to[k]; M0[k] += (v - M0[k]) * km; P[k] = M0[k]; }
-    // дыхание, покачивание, моргание
+    // дыхание, покачивание, моргание, взгляд
     const slow = mood === 'sleep' ? 0.55 : 1, br = Math.sin(T * 1.75 * slow);
-    P.sq += 0.013 * br; P.bx += 0.014 * Math.sin(T * 0.83); P.roll += 0.008 * Math.sin(T * 0.83 + 0.5);
-    P.lr += 0.035 * br; P.rr += 0.035 * br;
-    if (T > blink.at) { blink.t = T; blink.at = T + 2.2 + rand() * 3; }
-    if (blink.t >= 0) { const b = (T - blink.t) / 0.19; if (b < 1) P.eo *= 1 - 0.96 * Math.sin(Math.PI * b); }
-    if (mood === 'sleep' && Math.floor(T / 3.2) !== Math.floor((T - dt) / 3.2)) emit('z', 3);
-    if (mood === 'love' && Math.floor(T / 1.9) !== Math.floor((T - dt) / 1.9)) emit('heart', 1);
+    P.sq += 0.014 * br; P.bx += 0.014 * Math.sin(T * 0.83); P.roll += 0.008 * Math.sin(T * 0.83 + 0.5);
+    P.lr += 0.04 * br; P.rr += 0.04 * br; P.bl += 0.002 * br; P.br += 0.002 * br;
+    if (T > glance.at) { const far = rand() < 0.45; glance.tx = far ? (rand() - 0.5) * 0.03 : 0; glance.ty = far ? (rand() - 0.4) * 0.012 : 0; glance.at = T + 0.7 + rand() * 2.4; }
+    const kg = 1 - Math.exp(-dt * 22); glance.x += (glance.tx - glance.x) * kg; glance.y += (glance.ty - glance.y) * kg;
+    if (!act) { P.lx += glance.x; P.ly += glance.y * 0.8; }
     // движение
-    if (!act && queue.length && T >= queue[0].at) act = queue.shift();
+    if (!act && queue.length && T >= queue[0].at) start(queue.shift());
     if (act) {
       const t = T - act.at, A = ACTS[act.k];
       if (A.ev) for (const e of A.ev) if (t >= e[0] && t - dt < e[0]) emit(e[1], e[2]);
-      A.f(Math.min(t, A.d), P, act.o);
-      if (t >= A.d) { act = null; clockIdle = 0; }
-    } else if (idleOn) {
-      clockIdle += dt;
-      if (clockIdle > 6.5 && mood !== 'sleep') { // сама себя развлекает
-        const L = mood === 'love' ? ['tilt'] : host && host.o.lap ? ['look', 'tilt', 'scarf', 'shuffle', 'look', 'lap'] : ['look', 'tilt', 'scarf', 'shuffle'];
-        play(L[Math.floor(rand() * L.length)], { s: rand() < 0.5 ? -1 : 1 });
-        clockIdle = rand() * 2;
+      A.f(Math.min(t, A.d), P, act.o, room());
+      flame = A.flame && t > A.flame[0] && t < A.flame[1] ? Math.min(1, (t - A.flame[0]) * 5, (A.flame[1] - t) * 9) : 0;
+      if (t >= A.d) { act = null; flame = 0; next = T + 4.6 + rand() * 2.8; }
+    } else if (idleOn && T > next) { // сама себя развлекает: мелочь каждые 5–8 секунд, трюк — примерно раз в минуту
+      if (mood === 'sleep' || mood === 'watch') next = T + 3;
+      else {
+        const lively = mood !== 'love' && mood !== 'care', more = temper && temper.idle || [], big = lively && T > trick && !(temper && temper.calm);
+        let k;
+        if (big) { trick = T + 50 + rand() * 20; k = host && host.o.lap && rand() < 0.3 ? 'lap' : pick('trick', TRICKS); } else k = lively ? pick('idle', IDLE.concat(more, more)) : 'tilt';
+        play(k, { s: rand() < 0.5 ? -1 : 1 });
       }
     }
+    if (prop && P.ps < 0.01 && !(act && ACTS[act.k].prop === prop)) prop = '';
+    if (T > blink.at) { blink.t = T; blink.at = T + (rand() < 0.18 ? 0.32 : 2.0 + rand() * 3); } // изредка — два раза подряд
+    if (blink.t >= 0) { const b = (T - blink.t) / 0.2; if (b < 1) P.eo *= 1 - 0.99 * Math.sin(Math.PI * Math.pow(b, 0.8)); }
+    if (mood === 'sleep' && Math.floor(T / 3.2) !== Math.floor((T - dt) / 3.2)) emit('z', 3);
+    if (mood === 'love' && Math.floor(T / 1.9) !== Math.floor((T - dt) / 1.9)) emit('heart', 1);
     if (fade) { // движение прервали новым — из прежней позы переходим плавно
       const k = 1 - S(T, fade.t, fade.t + 0.26);
       if (k <= 0) fade = null; else for (const q of KEYS) P[q] += (fade.from[q] - P[q]) * k;
     }
-    const room = host ? Math.min(host.oy / host.px, host.o.roof || 9) : 9, h = act && ACTS[act.k].h || 0;
-    camZ += ((h ? Math.min(1, room / (2.42 + h)) : 1) - camZ) * (1 - Math.exp(-dt * 9));
+    // раскинула руки у самого края — чуть отъезжает, чтобы варежка не обрезалась
+    if (host && hands[0] && !(act && ACTS[act.k].free)) {
+      const q = room(), z = zoomOf(host), m = prop === 'bell' ? 0.30 : 0.18, lo = Math.min(hands[0][0], hands[1][0], P.x - BR) - m - pad, hi = Math.max(hands[0][0], hands[1][0], P.x + BR) + m - pad;
+      const vl = clamp((lo - edge[0]) / dt, -6, 0) * 0.05, vh = clamp((hi - edge[1]) / dt, 0, 6) * 0.05; edge[0] = lo; edge[1] = hi; // рука летит к краю — отъезжаем заранее
+      const a = Math.max(0, -q.l / z - lo - vl), b = Math.max(0, hi + vh - q.r / z);
+      const to = clamp(a && b ? (a - b) / 2 : a - b, -0.34, 0.34);
+      pad += (to - pad) * (1 - Math.exp(-dt * (Math.abs(to) > Math.abs(pad) ? 26 : 7)));
+    } else pad *= Math.exp(-dt * 11);
+    P.x += pad;
+    const top = host ? Math.min(host.oy / host.px, host.o.roof || 9) : 9, h = act && T - act.at > (ACTS[act.k].h0 || 0) && ACTS[act.k].h || 0;
+    camZ += ((h ? Math.min(1, top / (2.22 + h)) : 1) - camZ) * (1 - Math.exp(-dt * 9));
     // инерция: ускорение фигуры гнёт и сжимает мягкое тело
-    let lift = 0;
+    let out = 0;
     if (prev && (Math.abs(P.x - prev.x) > 0.35 || Math.abs(P.y - prev.y) > 0.6)) { // появилась в другом месте (выезд из-за края): переносим и шарф, без рывка
       const dx = P.x - prev.x, dy = P.y - prev.y, dz = P.z - prev.z;
       if (tails) for (const t of tails) for (const n of t.q) for (const v of [n.p, n.o]) { v[0] += dx; v[1] += dy; v[2] += dz; }
@@ -648,32 +602,86 @@ void main(){
     if (prev) {
       const vx = (P.x - prev.x) / dt, vy = (P.y - prev.y) / dt, vz = (P.z - prev.z) / dt, w = (P.ry - prev.ry) / dt;
       const ax = clamp((vx - prev.vx) / dt, -40, 40), ay = clamp((vy - prev.vy) / dt, -60, 90), az = clamp((vz - prev.vz) / dt, -40, 40), aw = clamp((w - prev.w) / dt, -160, 160);
-      const c = Math.cos(P.ry), s = Math.sin(P.ry);
-      bX.v -= (ax * c - az * s) * 1.5 * dt; bZ.v -= (ax * s + az * c) * 1.5 * dt; sq.v -= ay * 0.55 * dt; tW.v -= aw * 0.12 * dt;
-      sX.v -= (ax * c - az * s) * 0.9 * dt; sZ.v -= (ax * s + az * c) * 0.9 * dt; sT.v -= aw * 0.16 * dt; bW.v -= ay * 0.5 * dt;
-      lift = Math.min(0.5, clamp(w * w * 0.0022, 0, 0.42) + clamp(-vy * 0.12, -0.12, 0.3));
+      const c = Math.cos(P.ry), s = Math.sin(P.ry), side = ax * c - az * s;
+      bX.v -= side * 1.5 * dt; bZ.v -= (ax * s + az * c) * 1.5 * dt; sq.v -= ay * 0.55 * dt; tW.v -= aw * 0.12 * dt;
+      mB.v -= ay * 0.12 * dt; mA.v -= side * 0.16 * dt; mT.v -= aw * 0.012 * dt;
+      out = Math.min(0.03, w * w * 0.00022);
       prev.vx = vx; prev.vy = vy; prev.vz = vz; prev.w = w;
     } else prev = { vx: 0, vy: 0, vz: 0, w: 0 };
     prev.x = P.x; prev.y = P.y; prev.z = P.z; prev.ry = P.ry;
+    const sv = sq.v, bv = bX.v;
     step(sq, P.sq - 0.09 * dent.on, 210, 10.5, dt); step(bX, P.bx, 120, 8.5, dt); step(bZ, P.bz, 120, 8.5, dt); step(tW, P.tw, 150, 9, dt);
     step(dent, dent.on ? 0.17 : 0, dent.on ? 260 : 190, dent.on ? 22 : 7.5, dt);
-    step(sF, lift, 130, 9.5, dt); step(sT, 0, 70, 6.5, dt); step(sX, bX.x * 0.12, 95, 6.5, dt); step(sZ, bZ.x * 0.12, 95, 6.5, dt); step(bW, 0, 230, 9, dt);
-    sF.x = clamp(sF.x, -0.18, 0.62); sT.x = clamp(sT.x, -0.5, 0.5); sX.x = clamp(sX.x, -0.075, 0.075); sZ.x = clamp(sZ.x, -0.075, 0.075); bW.x = clamp(bW.x, -0.5, 0.5);
-    sq.x = clamp(sq.x, -0.34, 0.26); bX.x = clamp(bX.x, -0.55, 0.55); bZ.x = clamp(bZ.x, -0.5, 0.5); tW.x = clamp(tW.x, -0.8, 0.8);
+    mB.v -= (sq.v - sv) * 0.28; mA.v -= (bX.v - bv) * 0.16; // наушники тяжелее меха: отстают от тела
+    step(mB, P.mu, 230, 10, dt); step(mA, 0, 210, 9, dt); step(mO, out, 160, 10, dt); step(mT, 0, 150, 8, dt);
+    mB.x = clamp(mB.x, -0.05, 0.09); mA.x = clamp(mA.x, -0.04, 0.04); mO.x = clamp(mO.x, -0.02, 0.05); mT.x = clamp(mT.x, -0.05, 0.05);
+    sq.x = clamp(sq.x, -0.34, 0.26); bX.x = clamp(bX.x, -0.5, 0.5); bZ.x = clamp(bZ.x, -0.5, 0.5); tW.x = clamp(tW.x, -0.8, 0.8);
     RM = rootMatrix(P);
+    limbs();
     scarfStep(dt);
     // частицы
-    for (const p of parts) { p.t += dt; if (p.t < 0) continue; p.vy += p.g * dt; p.x += (p.vx + (p.sway ? 0.12 * Math.sin(p.t * 3 + p.sway) : 0)) * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.r += p.w * dt; if (p.k === 0 && p.y < 0.01) { p.y = 0.01; p.vy = 0; p.vx *= 0.9; p.vz *= 0.9; } }
+    for (const p of parts) {
+      p.t += dt; if (p.t < 0) continue;
+      if (p.orb !== undefined) { const a = p.orb + T * 3.4, c = inBody([0, BH + 0.10, 0]); p.x = c[0] + Math.cos(a) * 0.42; p.y = c[1] + 0.02 + Math.sin(a) * 0.05; p.z = c[2] + Math.sin(a) * 0.42; p.r += p.w * dt; continue; }
+      p.vy += p.g * dt; if (p.drag) { const q = Math.exp(-p.drag * dt); p.vx *= q; p.vy *= q; }
+      p.x += (p.vx + (p.sway ? 0.12 * Math.sin(p.t * 3 + p.sway) : 0)) * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.r += p.w * dt;
+      if (p.land && p.y < p.land) { p.y = p.land; p.vy = 0; p.w = 0; }
+      if (p.k === 0 && p.y < 0.01) { p.y = 0.01; p.vy = 0; p.vx *= 0.9; p.vz *= 0.9; }
+    }
     parts = parts.filter((p) => p.t < p.d);
   }
+  function start(a) { act = a; const p = ACTS[a.k].prop; if (p) prop = p; }
 
-  // концы шарфа: у каждого 6 звеньев, висят из узла
-  const LINK = [0.098, 0.082], NL = 7;
+  // ---------- руки и ножки по точкам, варежки и ботинки — матрицами ----------
+  const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1e-5; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const turnV = (v) => [RM[0] * v[0] + RM[4] * v[1] + RM[8] * v[2], RM[1] * v[0] + RM[5] * v[1] + RM[9] * v[2], RM[2] * v[0] + RM[6] * v[1] + RM[10] * v[2]];
+  const basis = (X, Y, Z, w) => new Float32Array([X[0], X[1], X[2], 0, Y[0], Y[1], Y[2], 0, Z[0], Z[1], Z[2], 0, w[0], w[1], w[2], 1]);
+  let LM = { tubes: [], boots: [], mitts: [] }; // готовые конечности этого кадра
+  const hands = [[0, 0, 0], [0, 0, 0]]; // где середины варежек: левая, правая
+  function limbs() {
+    const tubes = [], boots = [], mitts = [];
+    [-1, 1].forEach((s, side) => {
+      const n = s < 0 ? 'l' : 'r', up = P[n + 'r'], fw = P[n + 'f'], base = [s * (BR - 0.045), SHOULDER, 0.05], L = 0.36 + 0.25 * S(up, 1.8, 2.55); // поднятая рука тянется: выше щёк
+      const su = Math.sin(up), cu = Math.cos(up), ln = 1 / Math.sqrt(1 + fw * fw * 0.5);
+      // свободная рука: плечо → локоть → запястье; hint — куда смотрит большой палец
+      let hand = [base[0] + s * su * L * ln + s * 0.05, base[1] - cu * L * ln, base[2] + fw * L * ln], elb = null;
+      const high = S(up, 0.5, 1.4); let hint = [mix(-0.35 * s, -0.55 * s, high), high, 1 - 0.85 * high];
+      elb = [base[0] + s * (su * mix(0.42, 0.5, high) * L + mix(0.035, 0.10, high)), base[1] - cu * mix(0.60, 0.42, high) * L - 0.055, base[2] + fw * 0.35 * L + 0.03]; // опущенная рука расходится колоколом, поднятая — дугой
+      const reach = (pt, k) => { // к точке у тела; локоть — сбоку, чтобы рука огибала тело, а не проходила насквозь
+        if (k <= 0.001) return;
+        const e = [s * (BR + 0.15 + 0.10 * S(pt[1], 0.5, 0.9) * S(Math.abs(pt[0]), 0.3, 0.6)), mix(SHOULDER, pt[1], 0.35) - 0.10, clamp(pt[2] * 0.62, 0.06, 0.52)];
+        const q = clamp(P[n + 'q'], 0, 1); if (q) { e[0] = mix(e[0], s * (Math.abs(pt[0]) + 0.34), q); e[1] = mix(e[1], pt[1] - 0.05, q); e[2] = mix(e[2], pt[2] * 0.66, q); }
+        const d = norm([pt[0] - e[0], pt[1] - e[1], pt[2] - e[2]]), w = [pt[0] - d[0] * 0.12, pt[1] - d[1] * 0.12, pt[2] - d[2] * 0.12];
+        for (let i = 0; i < 3; i++) { hand[i] = mix(hand[i], w[i], k); elb[i] = mix(elb[i], e[i], k); }
+        const h2 = [-0.7 * s, 0.75, 0.15]; hint = hint.map((v, i) => mix(v, h2[i], k));
+      };
+      reach([P[n + 'u'] * s, P[n + 'v'], P[n + 'w']], clamp(P[n + 'k'], 0, 1));
+      reach([s * 0.075, SHOULDER - 0.055 + s * 0.045, BR + 0.075 + s * 0.014], clamp(P.hug, 0, 1));
+      const A = inBody(base), C = inBody(elb), E = inBody(hand), Y = norm([E[0] - C[0], E[1] - C[1], E[2] - C[2]]);
+      tubes.push({ a: A, c: C, e: E, r0: 0.056, r1: 0.046 });
+      hint = turnV(hint); const dt = hint[0] * Y[0] + hint[1] * Y[1] + hint[2] * Y[2]; let X = [hint[0] - Y[0] * dt, hint[1] - Y[1] * dt, hint[2] - Y[2] * dt];
+      if (Math.hypot(X[0], X[1], X[2]) < 0.05) X = turnV([0, 0, 1]); X = norm(X);
+      const mw = [E[0] - Y[0] * 0.012, E[1] - Y[1] * 0.012, E[2] - Y[2] * 0.012];
+      mitts.push(basis(X, Y, cross3(X, Y), mw)); hands[side] = [E[0] + Y[0] * 0.12, E[1] + Y[1] * 0.12, E[2] + Y[2] * 0.12];
+      // ботинок: носок вверх (p), разворот (a), место; всё — в осях фигуры
+      const o = s < 0 ? 'f1' : 'f2', a = P[o + 'a'], p = P[o + 'p'], ca = Math.cos(a), sa = Math.sin(a), cp = Math.cos(p), sp = Math.sin(p);
+      const cr = Math.cos(P[o + 'r']), sr = Math.sin(P[o + 'r']), lean = (x, y, z) => turnV([x * cr + y * sr, y * cr - x * sr, z]);
+      const m = basis(lean(ca, 0, -sa), lean(-sa * sp, cp, -ca * sp), lean(sa * cp, sp, ca * cp), mul(RM, [s * 0.165 + P[o + 'x'], P[o + 'y'], P[o + 'z'] + 0.02]));
+      boots.push(m);
+      const ank = mul(m, [0, 0.29, -0.035]), hip = inBody([s * 0.155, 0.09, 0]), bend = turnV([0, 0, 0.035 + 0.5 * Math.max(0, 0.30 - Math.hypot(hip[0] - ank[0], hip[1] - ank[1], hip[2] - ank[2]))]);
+      tubes.push({ a: hip, c: [(hip[0] + ank[0]) / 2 + bend[0], (hip[1] + ank[1]) / 2 + bend[1], (hip[2] + ank[2]) / 2 + bend[2]], e: ank, r0: 0.060, r1: 0.052 });
+    });
+    LM = { tubes, boots, mitts };
+  }
+
+  // концы шарфа: у каждого 6 звеньев, висят из узла; длинный — спереди
+  const LINK = [0.077, 0.046], NL = 7;
   function scarfStep(dt) {
-    const kx = 0.155, kz = Math.sqrt(BR * BR - kx * kx) + 0.088;
-    const roots = [[kx - 0.025, SCARF - 0.085, kz], [kx + 0.05, SCARF - 0.065, kz - 0.02]];
-    const axisA = inBody([0, 0.05, 0]), axisB = inBody([0, SCARF, 0]);
-    if (!tails) tails = roots.map((r, k) => { const a = inBody(r); return { L: LINK[k], q: Array.from({ length: NL }, (_, i) => { const p = [a[0] + (k ? 0.02 : -0.012) * i, a[1] - i * LINK[k], a[2] + 0.004 * i]; return { p, o: p.slice() }; }) }; });
+    const kx = KNOT[0], kz = Math.sqrt(BR * BR - kx * kx) + 0.085;
+    const roots = [[kx - 0.012, KNOT[1] - 0.050, kz], [kx + 0.055, KNOT[1] - 0.040, kz - 0.035]];
+    const axisA = inBody([0, 0.02, 0]), axisB = inBody([0, SCARF, 0]);
+    if (!tails) tails = roots.map((r, k) => { const a = inBody(r); return { L: LINK[k], q: Array.from({ length: NL }, (_, i) => { const p = [a[0] + (k ? 0.02 : -0.004) * i, a[1] - i * LINK[k], a[2] + 0.004 * i]; return { p, o: p.slice() }; }) }; });
     tails.forEach((t, k) => {
       const a = inBody(roots[k]);
       t.q[0].p = a; t.q[0].o = a.slice();
@@ -691,9 +699,9 @@ void main(){
         }
         for (let i = 1; i < NL; i++) { // не проваливается в тело и лёд
           const B = t.q[i].p, ab = [axisB[0] - axisA[0], axisB[1] - axisA[1], axisB[2] - axisA[2]], L2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
-          const h = clamp(((B[0] - axisA[0]) * ab[0] + (B[1] - axisA[1]) * ab[1] + (B[2] - axisA[2]) * ab[2]) / L2, -0.25, 1);
-          const cx = axisA[0] + ab[0] * h, cz = axisA[2] + ab[2] * h, dx = B[0] - cx, dz = B[2] - cz, d = Math.hypot(dx, dz) || 1e-4, yb = 0.05 + (SCARF - 0.05) * h, R1 = BR + 0.05 + k * 0.012 - sq.x * 0.25 + clamp((WAIST - yb) / (WAIST - HEM), 0, 1.1) * (SKIRT + 0.02 + Math.max(0, sF.x) * 0.24); // поверх юбки
-          if (d < R1) { const e = R1 / d - 1, O = t.q[i].o; B[0] += dx * e; B[2] += dz * e; O[0] += dx * e * 0.85; O[2] += dz * e * 0.85; } // отодвигаем вместе с прошлым местом: юбка не отшвыривает шарф
+          const h = clamp(((B[0] - axisA[0]) * ab[0] + (B[1] - axisA[1]) * ab[1] + (B[2] - axisA[2]) * ab[2]) / L2, -0.1, 1);
+          const cx = axisA[0] + ab[0] * h, cz = axisA[2] + ab[2] * h, dx = B[0] - cx, dz = B[2] - cz, d = Math.hypot(dx, dz) || 1e-4, R1 = BR + 0.042 + k * 0.012 - sq.x * 0.3 + 0.03 * S(h, 0.75, 1);
+          if (d < R1 && B[1] > axisA[1] - 0.05) { const e = R1 / d - 1, O = t.q[i].o; B[0] += dx * e; B[2] += dz * e; O[0] += dx * e * 0.85; O[2] += dz * e * 0.85; } // отодвигаем вместе с прошлым местом: тело не отшвыривает шарф
           if (B[1] < 0.05) B[1] = 0.05;
         }
       }
@@ -708,7 +716,7 @@ void main(){
         const f = clamp(s, 0, 1) * (NL - 1), i = Math.min(NL - 2, Math.floor(f)), u = f - i, g = (j) => Q[clamp(j, 0, NL - 1)], a = g(i - 1), b = g(i), c = g(i + 1), d = g(i + 2);
         return [0, 1, 2].map((e) => 0.5 * (2 * b[e] + (c[e] - a[e]) * u + (2 * a[e] - 5 * b[e] + 4 * c[e] - d[e]) * u * u + (3 * b[e] - a[e] - 3 * c[e] + d[e]) * u * u * u));
       };
-      const wd = k ? 0.062 : 0.072;
+      const wd = k ? 0.060 : 0.080;
       for (let j = 0; j < TAILN; j++) {
         const s = j / (TAILN - 1), c = at(s), c2 = at(Math.min(1, s + 0.03)), c1 = at(Math.max(0, s - 0.03));
         let tx = c2[0] - c1[0], ty = c2[1] - c1[1], tz = c2[2] - c1[2], l = Math.hypot(tx, ty, tz) || 1;
@@ -716,7 +724,7 @@ void main(){
         let nx = F[0] - tx * (F[0] * tx + F[2] * tz), ny = -ty * (F[0] * tx + F[2] * tz), nz = F[2] - tz * (F[0] * tx + F[2] * tz);
         l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
         const bx = ty * nz - tz * ny, by = tz * nx - tx * nz, bz = tx * ny - ty * nx;
-        const W = wd * (0.8 + 0.28 * s), H = 0.026 * (s > 0.86 ? 0.6 : 1);
+        const W = wd * (0.82 + 0.26 * s), H = 0.027 * (s > 0.86 ? 0.6 : 1);
         for (let i = 0; i <= TAILM; i++) {
           const a = i / TAILM * TAU, ca = Math.cos(a), sa = Math.sin(a), e = Math.sign(ca) * Math.pow(Math.abs(ca), 0.7);
           V[w++] = c[0] + bx * e * W + nx * sa * H; V[w++] = c[1] + by * e * W + ny * sa * H; V[w++] = c[2] + bz * e * W + nz * sa * H;
@@ -730,9 +738,9 @@ void main(){
 
   // ---------- кадр ----------
   let host = null; // {frame, box, W, H, px: пикселей в единице, ox, oy: где лёд под Мелли, dpr}
-  const TILT = 0.25, DIST = 9;
+  const TILT = 0.2, DIST = 9;
   // крупнее — но так, чтобы голова осталась в поле (лёд при этом чуть опускается)
-  const zoomOf = (h) => Math.min(P.zoom * camZ, Math.max(1, (h.oy / h.px - 0.9) / 1.26));
+  const zoomOf = (h) => Math.min(P.zoom * camZ, Math.max(1, (h.oy / h.px - 0.9) / 1.0));
   function camera(h) {
     const z = zoomOf(h), c = Math.cos(TILT), s = Math.sin(TILT), k = h.px * z, ax = h.ox / h.W * 2 - 1, ay = 1 - (h.oy + Math.max(0, z - 1) * h.px * 0.9) / h.H * 2, D = DIST;
     // вид: наклон вокруг начала координат; дальше — перспектива с центром в (ox, oy)
@@ -748,6 +756,15 @@ void main(){
   const ID = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   // ещё не выехала: до первого движения сцены её не видно
   const unseen = () => !!host.o.hide || (!!act && act.k === 'enter' && T <= act.at);
+  // предмет в варежках: место, поворот вместе с фигурой, наклон pa — верхом к лицу; гантелек две
+  function propAt(k) {
+    const s = Math.max(0.001, P.ps), ca = Math.cos(P.pa), sa = Math.sin(P.pa);
+    const X = turnV([s, 0, 0]), Y = turnV([0, ca * s, -sa * s]), Z = turnV([0, sa * s, ca * s]);
+    if (k === 'bell') return hands.map((h) => basis(X, Y, Z, h));
+    const L = hands[0], R = hands[1], up = turnV([0, k === 'cake' ? 0.03 : 0.015, k === 'book' ? 0.05 : 0.02]);
+    const c = act && act.k === 'jot' ? [L[0] + turnV([0.2, 0, 0])[0], L[1] + turnV([0.2, 0, 0])[1], L[2] + turnV([0.2, 0, 0])[2]] : [(L[0] + R[0]) / 2, (L[1] + R[1]) / 2, (L[2] + R[2]) / 2];
+    return [basis(X, Y, Z, [c[0] + up[0], c[1] + up[1], c[2] + up[2]])];
+  }
   function draw(full) {
     if (!host || lost || dead || !uniforms()) return false;
     if (hot && !full && unseen()) { gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); return true; }
@@ -760,17 +777,23 @@ void main(){
     gl.uniformMatrix4fv(u.uP, false, cam);
     gl.uniform3f(u.uEye, 0, 1 + Math.sin(TILT) * DIST, Math.cos(TILT) * DIST);
     gl.uniform4f(u.uB, 1 + sq.x, bX.x, bZ.x, tW.x);
-    gl.uniform4f(u.uSk, sF.x, sT.x, sX.x, sZ.x); gl.uniform2f(u.uBw, bW.x, T * 5);
+    gl.uniform4f(u.uMf, mB.x, mA.x, mO.x, mT.x);
     gl.uniform4f(u.uPk, dent.p[0], dent.p[1], dent.p[2], dent.x); gl.uniform3f(u.uPn, dent.n[0], dent.n[1], dent.n[2]);
-    gl.uniform4f(u.uF1, clamp(P.eo, 0, 1.2), clamp(P.ej, 0, 1), clamp(P.es, 0, 1), 0);
-    gl.uniform4f(u.uF2, P.mc, clamp(P.mo, 0, 1), clamp(P.oo, 0, 1.6), 0);
-    gl.uniform4f(u.uF3, P.lx, P.ly, clamp(P.ck, 0, 1), 0);
+    // веки: 0 — распахнуты, 1 — закрыты; подмигивание — отдельно каждому глазу
+    const eo = clamp(P.eo, 0, 1.25), lid = eo <= 1 ? 1 - 0.80 * eo : 0.20 - 0.80 * (eo - 1), ej = clamp(P.ej, 0, 1);
+    const lids = [P.wl, P.wr].map((w) => { // подмигивание — отдельно каждому глазу; лёгкий прищур при закрытии уходит, сильный («^») остаётся
+      const k = clamp(w, 0, 1), up = lid + (1 - lid) * k, big = S(ej, 0.5, 0.95) * (1 - k), c = clamp((up - 0.2) / 0.8, 0, 1);
+      return [up * (1 - 0.9 * big), mix(ej * (1 - c) * (1 - k), ej, big)];
+    });
+    gl.uniform4f(u.uF1, lids[0][0], lids[1][0], lids[0][1], lids[1][1]);
+    gl.uniform4f(u.uF2, P.mc, clamp(P.mo, 0, 1), clamp(P.oo, 0, 1.6), clamp(P.mw, 0, 1));
+    gl.uniform4f(u.uF3, clamp(P.lx, -0.03, 0.03), clamp(P.ly, -0.026, 0.026), clamp(P.ck, 0, 1), P.cx);
+    gl.uniform4f(u.uF4, P.bl + 0.012 * ej, P.br + 0.012 * ej, clamp(P.bt, -1.1, 1.1), P.mr);
     gl.uniform1f(u.uAlpha, clamp(P.al, 0, 1)); gl.uniform1f(u.uRd, clamp((host.H - host.oy) / host.px, 0.2, 0.95));
     tailMesh();
     gl.bindBuffer(gl.ARRAY_BUFFER, G.tail.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, G.tailV);
     const bodyM = new Float32Array(RM), hp = mul(RM, [0, HIP, 0]);
     bodyM[12] = hp[0]; bodyM[13] = hp[1]; bodyM[14] = hp[2];
-    const limbs = pose();
     // отражение во льду, потом сама Мелли; у отражения сначала только глубина — чтобы прозрачность не складывалась
     for (const pass of [0, 1, 2]) {
       gl.uniform1f(u.uRefl, pass < 2 ? 1 : 0);
@@ -779,23 +802,30 @@ void main(){
       gl.colorMask(pass > 0, pass > 0, pass > 0, pass > 0);
       gl.uniformMatrix4fv(u.uM, false, bodyM); gl.uniform1i(u.uMode, 1); geo(G.body, pass < 2 && G.body.low);
       gl.uniform1i(u.uMode, 2); gl.uniformMatrix4fv(u.uM, false, ID);
-      for (const l of limbs.tubes) { gl.uniform3fv(u.uA, l.a); gl.uniform3fv(u.uC, l.c); gl.uniform3fv(u.uE, l.e); gl.uniform2f(u.uR, l.r0, l.r1); geo(G.tube); }
+      const near = (y) => pass === 2 || y < 0.8; // высоко поднятые руки в отражении уже не видны
+      LM.tubes.forEach((l, i) => { if (i % 2 || near(l.e[1])) { gl.uniform3fv(u.uA, l.a); gl.uniform3fv(u.uC, l.c); gl.uniform3fv(u.uE, l.e); gl.uniform2f(u.uR, l.r0, l.r1); geo(G.tube); } });
       gl.uniform1i(u.uMode, 0);
-      for (const b of limbs.boots) { gl.uniformMatrix4fv(u.uM, false, b); geo(G.boot); }
+      for (const b of LM.boots) { gl.uniformMatrix4fv(u.uM, false, b); geo(G.boot); }
+      LM.mitts.forEach((m, i) => { if (near(hands[i][1])) { gl.uniformMatrix4fv(u.uM, false, m); geo(G.mitt); } });
+      if (pass === 2) {
+        if (prop) for (const m of propAt(prop)) { gl.uniformMatrix4fv(u.uM, false, m); geo(G.props[prop]); }
+        if (!hot) { gl.uniform1f(u.uAlpha, 0); for (const k in G.props) { gl.uniformMatrix4fv(u.uM, false, ID); geo(G.props[k]); } gl.uniform1f(u.uAlpha, clamp(P.al, 0, 1)); } // предметы — в первый рисунок, невидимыми: потом не соберутся посреди движения
+      }
       gl.uniform1i(u.uMode, 4); gl.uniformMatrix4fv(u.uM, false, ID); geo(G.tail);
     }
     const snow = host.o.snow || 0;
-    if (parts.length || snow || !hot) {
+    if (parts.length || snow || flame || !hot) {
       const V = G.pv; let n = 0;
       if (!hot) { V.set([0, 1, 0, 0.1, 0, 0, 0, 0], 0); n = 1; } // невидимая снежинка: чтобы и эта программа собралась заранее
       for (let i = 0; i < snow; i++) { // редкий снег: положение — от времени, поэтому ничего не копится
         const a = i * 0.618 % 1, b = i * 0.381 % 1, v = 0.07 + 0.05 * b, f = (T * v + b * 7) % 1, wd = host.W / host.px, ht = host.oy / host.px;
         V.set([-host.ox / host.px + (a * wd + 0.12 * Math.sin(T * 0.6 + i * 2.1) + wd) % wd, ht * (1 - f), 0.25, 0.022 + 0.024 * b, 0, 0.55 * S(T, 0, 1.6) * Math.min(1, f * 8, (1 - f) * 8), 0, 0], n * 8); n++;
       }
+      if (flame && prop === 'cake') { const m = propAt('cake')[0], q = mul(m, [0, 0.262, 0]); V.set([q[0] + 0.006 * Math.sin(T * 17), q[1], q[2] + 0.02, 0.14 * flame * (1 + 0.08 * Math.sin(T * 23)), 8, flame, 0, 0.08 * Math.sin(T * 13)], n * 8); n++; }
       for (const p of parts) {
-        if (p.t < 0) continue;
-        const k = p.t / p.d, a = p.k === 0 ? 1 - k * k : Math.min(1, k * 5) * (1 - S(k, 0.6, 1)), s = p.k === 0 ? 1 : 0.55 + 0.45 * outB(k * 4);
-        V.set([p.x, p.y, p.z, p.s * s, p.k, a, 0, p.r], n * 8); n++;
+        if (p.t < 0 || n >= PMAX + SNOW) continue;
+        const k = p.t / p.d, ice = p.k === 0, a = (ice ? 1 - k * k : Math.min(1, k * (p.soft ? 9 : 5)) * (1 - S(k, p.soft ? 0.25 : 0.6, 1))) * (p.soft || 1), s = (ice ? 1 : p.pop ? outB(k * 7) * (1 + 0.05 * Math.sin(p.t * 9)) : 0.55 + 0.45 * outB(k * 4)) * (1 + (p.grow || 0) * k);
+        V.set([p.x, p.y, p.z, p.s * s, p.k, a, p.c || 0, p.r], n * 8); n++;
       }
       if (n) {
         gl.useProgram(G.part); gl.disable(gl.DEPTH_TEST);
@@ -825,46 +855,22 @@ void main(){
   const geo = (m, parts) => { gl.bindVertexArray(m.vao); for (const [at, n] of parts || [[0, m.n]]) gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, at * 2); };
   function shadow(u) {
     gl.disable(gl.DEPTH_TEST); gl.uniform1i(u.uMode, 3);
-    const k = 1 / (1 + P.y * 1.6), W = 0.62 * (0.72 + 0.28 * k);
-    gl.uniformMatrix4fv(u.uM, false, new Float32Array([W, 0, 0, 0, 0, 1, 0, 0, 0, 0, W * 0.72, 0, P.x + P.roll * 0.4, 0, P.z, 1]));
+    const k = 1 / (1 + Math.max(0, P.y) * 1.6), W = 0.70 * (0.72 + 0.28 * k), c = mul(RM, [0, 0, 0]);
+    gl.uniformMatrix4fv(u.uM, false, new Float32Array([W, 0, 0, 0, 0, 1, 0, 0, 0, 0, W * 0.72, 0, c[0] + P.roll * 0.4, 0, c[2], 1]));
     gl.uniform4f(u.uTint, 0.03, 0.015, 0.1, 0.62 * k); geo(G.flat);
-  }
-  function pose() { // руки и ножки по точкам, ботинки — матрицами
-    const tubes = [], boots = [];
-    for (const s of [-1, 1]) {
-      const up = s < 0 ? P.lr : P.rr, fw = s < 0 ? P.lf : P.rf;
-      const sh = inBody([s * (BR - 0.015), SHOULDER, 0.06]);
-      const dir = [s * Math.sin(up), -Math.cos(up), fw], el = [s * (Math.sin(up) + 0.55), -Math.cos(up) * 0.7 - 0.12, fw * 0.4];
-      const L = 0.33, base = [s * (BR - 0.015), SHOULDER, 0.06];
-      let hand = [base[0] + dir[0] * L, base[1] + dir[1] * L, base[2] + dir[2] * L], elb = [base[0] + el[0] * L * 0.45, base[1] + el[1] * L * 0.45, base[2] + el[2] * L * 0.45];
-      const hg = [s * 0.045, SHOULDER - 0.06 + s * 0.045, BR + 0.085 + s * 0.012], he = [s * (BR + 0.16), SHOULDER - 0.13, 0.24], k = clamp(P.hug, 0, 1);
-      hand = hand.map((v, i) => mix(v, hg[i], k)); elb = elb.map((v, i) => mix(v, he[i], k));
-      tubes.push({ a: sh, c: inBody(elb), e: inBody(hand), r0: 0.062, r1: 0.069 });
-      const o = s < 0 ? ['f1x', 'f1y', 'f1z', 'f1a', 'f1p'] : ['f2x', 'f2y', 'f2z', 'f2a', 'f2p'];
-      const a = P[o[3]], p = P[o[4]], ca = Math.cos(a), sa = Math.sin(a), cp = Math.cos(p), sp = Math.sin(p);
-      // ботинок: носок вверх (p), разворот (a), место; всё — в осях фигуры
-      const f = [s * 0.135 + P[o[0]], P[o[1]], P[o[2]] + 0.02];
-      const R3 = [ca, 0, -sa, -sa * sp * -1, cp, ca * sp * 1, sa * cp, -sp, ca * cp];
-      const m = new Float32Array(16), rot = (x, y, z) => [RM[0] * x + RM[4] * y + RM[8] * z, RM[1] * x + RM[5] * y + RM[9] * z, RM[2] * x + RM[6] * y + RM[10] * z];
-      for (let j = 0; j < 3; j++) { const v = rot(R3[j * 3], R3[j * 3 + 1], R3[j * 3 + 2]); m[j * 4] = v[0]; m[j * 4 + 1] = v[1]; m[j * 4 + 2] = v[2]; }
-      const w = mul(RM, f);
-      m[12] = w[0]; m[13] = w[1]; m[14] = w[2]; m[15] = 1;
-      boots.push(m);
-      const ank = mul(m, [0, 0.29, -0.035]), hip = inBody([s * 0.13, 0.1, 0]);
-      tubes.push({ a: hip, c: [(hip[0] + ank[0]) / 2, (hip[1] + ank[1]) / 2, (hip[2] + ank[2]) / 2 + 0.03], e: ank, r0: 0.07, r1: 0.062 });
-    }
-    return { tubes, boots };
   }
 
   // ---------- часы ----------
-  let raf = 0, last = 0, idleOn = true, half = false, shown = true, io = null, ro = null, held = null, settle = null; // settle — первые кадры на новом месте: рисуем, но время стоит, пока кадры не пойдут ровно
+  let raf = 0, last = 0, asleep = false, idleOn = true, half = false, shown = true, io = null, ro = null, held = null, settle = null; // settle — первые кадры на новом месте: рисуем, но время стоит, пока кадры не пойдут ровно
   const sim = (dt) => { let n = Math.max(1, Math.ceil(dt / 0.009)); const h = dt / n; while (n--) advance(h); };
   function frame(now) {
     raf = 0;
     if (!host) return;
     if (!host.frame.isConnected) { drop(host.frame); return; }
     if (!compiled()) { kick(); return; }
-    if (host.live && api.hold && api.hold(host.frame)) { last = 0; return; } // её не видно (окно поверх) или экран давно не трогали
+    const zz = !!(host.live && api.hold && api.hold(host.frame));
+    if (zz !== asleep) { asleep = zz; host.box.classList.toggle('zz', zz); }
+    if (zz) { last = 0; return; } // её не видно (окно поверх) или экран давно не трогали
     if (settle) {
       const d = last ? now - last : 99;
       last = now;
@@ -916,7 +922,8 @@ void main(){
     if (scripted && scripted.length) scripted[0].at = Math.max(scripted[0].at, s + 0.02);
   }
   function attach(h) {
-    if (host && host !== h) { host.live = false; host.box.classList.remove('live'); }
+    if (host && host !== h) { host.live = false; host.box.classList.remove('live', 'zz'); }
+    asleep = h.box.classList.contains('zz');
     stop();
     host = h; h.live = false;
     h.box.insertBefore(cv, h.box.firstChild);
@@ -964,7 +971,7 @@ void main(){
     sq.x = P.sq; bX.x = P.bx; bZ.x = P.bz; RM = rootMatrix(P);
     const i = idleOn; idleOn = false;
     for (let j = 0; j < 90; j++) advance(1 / 90);
-    parts = []; T = 0; blink = { at: 1.6, t: -1 }; idleOn = i;
+    parts = []; T = 0; blink = { at: 1.6, t: -1 }; glance = { x: 0, y: 0, tx: 0, ty: 0, at: 2.4 }; next = 4.5; idleOn = i;
   }
   function cross() { // запомнить позу, из которой уходим; полные обороты убираем — назад не раскручивается
     if (!act || !prev) return;
@@ -972,17 +979,41 @@ void main(){
     prev.ry -= n; fade = { from, t: T };
   }
   function play(k, o) {
-    if (!ACTS[k]) return;
+    if (!ACTS[k] || !host) return; // нет 3D — на экране картинка, двигать нечего
     queue = []; cross();
-    act = { k, at: T, o: o || {} };
+    start({ k, at: T, o: o || {} });
     kick();
+  }
+  // следующее движение — когда закончится нынешнее; любое новое его отменяет
+  function then(k, gap) { if (ACTS[k] && host) { queue.push({ k, at: (act ? act.at + ACTS[act.k].d : T) + (gap === undefined ? 0.3 : gap), o: {} }); kick(); } }
+  // чем занята сегодня: {idle: [ещё мелочи], calm: трюки не показывать}
+  function setTemper(t) { const s = JSON.stringify(t || null); if (s === JSON.stringify(temper)) return; temper = t || null; if (bags) bags.idle = null; }
+  function toLocal(cx, cy) { // точка экрана → единицы рисунка: x от середины льда, y от льда
+    const b = host.box.getBoundingClientRect(), k = host.W / b.width, z = host.px * zoomOf(host);
+    return [((cx - b.left) * k - host.ox) / z, (host.oy - (cy - b.top) * k) / z];
+  }
+  function look(cx, cy) { // глаза — туда, где палец
+    if (!host || !host.live || !glance) return;
+    const [x, y] = toLocal(cx, cy);
+    glance.tx = clamp((x - P.x) * 0.02, -0.024, 0.024); glance.ty = clamp((y - HIP - FACE) * 0.014, -0.02, 0.014); glance.at = T + 1.1;
+    kick();
+  }
+  // что под пальцем: {k: hand, scarf, top, muff, face, belly, legs, s: сторона}
+  function zone(cx, cy) {
+    if (!host || !host.live || !prev || !host.W) return null;
+    const [x, y] = toLocal(cx, cy), u = x - P.x, v = y - HIP - P.y, s = u < 0 ? -1 : 1;
+    for (const i of [0, 1]) if (Math.hypot(x - hands[i][0], y - hands[i][1]) < 0.15) return { k: 'hand', s: i ? 1 : -1 };
+    if (v < -0.03) return { k: 'legs', s };
+    if (Math.abs(u) > BR - 0.06 && Math.abs(v - FACE) < 0.26) return { k: 'muff', s };
+    if (v > BH - 0.2) return { k: 'top', s };
+    if (Math.abs(v - SCARF) < 0.10 || (v < SCARF && v > -0.03 && u > 0.10 && u < 0.32)) return { k: 'scarf', s };
+    return { k: v > SCARF ? 'face' : 'belly', s };
   }
   function setMood(m) { mood = MOODS[m] ? m : 'idle'; const h = stack[stack.length - 1]; if (h) h.o.mood = mood; kick(); }
   // палец на Мелли: вмятина под ним, пока держат; отпустили — пружинит
   function press(cx, cy) {
     if (!host || !host.live) return;
-    const b = host.box.getBoundingClientRect(), k = host.W / b.width;
-    const x = ((cx - b.left) * k - host.ox) / (host.px * zoomOf(host)) - P.x, y = (host.oy - (cy - b.top) * k) / (host.px * zoomOf(host)) - HIP;
+    const q = toLocal(cx, cy), x = q[0] - P.x, y = q[1] - HIP;
     const a = Math.asin(clamp(x / BR, -0.95, 0.95));
     dent.p = [Math.sin(a) * BR, clamp(y, 0.12, BH - 0.1), Math.cos(a) * BR]; dent.n = [-Math.sin(a), y > BH - 0.15 ? -0.6 : 0, -Math.cos(a)];
     dent.on = 1; bX.v -= Math.sin(a) * 1.6;
@@ -994,7 +1025,7 @@ void main(){
   function script(list, idle) { queue = []; idleOn = !!idle; scripted = list.map(([t, k, o]) => ({ k, at: t, o: o || {} })); }
   const baseAdvance = advance;
   advance = function (dt) {
-    if (scripted) while (scripted.length && T + dt >= scripted[0].at) { const s = scripted.shift(); if (host) host.o.hide = false; if (s.k.slice(0, 5) === 'mood:') mood = s.k.slice(5); else { cross(); act = { k: s.k, at: s.at, o: s.o }; } }
+    if (scripted) while (scripted.length && T + dt >= scripted[0].at) { const s = scripted.shift(); if (host) host.o.hide = false; if (s.k.slice(0, 5) === 'mood:') mood = s.k.slice(5); else { cross(); start({ k: s.k, at: s.at, o: s.o }); } }
     baseAdvance(dt);
   };
   function begin(t0) { // сцена заставки началась: её часы — от t0 (performance.now)
@@ -1028,7 +1059,7 @@ void main(){
 
   const api = {
     hold: null, wake: () => kick(),
-    init, mount, drop, play, still, setStill, mood: setMood, press, release, nudge, script, begin, seek, html, acts: Object.keys(ACTS),
+    init, mount, drop, play, still, setStill, mood: setMood, press, release, nudge, script, begin, seek, html, then, look, zone, temper: setTemper, acts: Object.keys(ACTS),
     get live() { return !!(host && host.live); },
     get at() { return host ? host.frame : null; },
     get act() { return act ? act.k : ''; },
@@ -1039,7 +1070,7 @@ void main(){
     get steady() { return hot && !settle; }, // разогрелась: можно начинать движение
     get held() { return !!held; },
     run() { held = null; last = 0; kick(); },
-    stats: () => (!sq ? { T: 0, raf: !!raf } : { T, x: P.x, y: P.y, ry: P.ry, sq: sq.x, bx: bX.x, dent: dent.x, parts: parts.length, raf: !!raf, calm: half, w: cv ? cv.width : 0, h: cv ? cv.height : 0 }),
+    stats: () => (!sq ? { T: 0, raf: !!raf } : { T, x: P.x, y: P.y, ry: P.ry, sq: sq.x, bx: bX.x, dent: dent.x, pad, left: Math.min(hands[0][0], hands[1][0]), room: room().l, parts: parts.length, raf: !!raf, calm: half, w: cv ? cv.width : 0, h: cv ? cv.height : 0 }),
   };
   return api;
 })();

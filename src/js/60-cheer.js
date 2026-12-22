@@ -2,7 +2,11 @@
 // Ненавязчиво: только за сегодня и вчера, не чаще раза в 20 секунд на одну оценку; выключается в настройках.
 const Cheer = (() => {
   const last = {};
-  const REACT = ['', 'hug', 'comfort', 'sigh', 'slip', 'nod', 'glide', 'hop', 'spin', 'turn', 'axel']; // на каждую оценку — своё движение
+  // на каждую оценку — своё движение, в двух вариантах; 0 — день отдыха
+  const REACT = [['yawn', 'cocoa'], ['hug', 'bighug'], ['comfort', 'offer'], ['sigh', 'cheek'], ['slip', 'sit'], ['nod', 'shrug'], ['glide', 'like'], ['hop', 'dance'], ['spin', 'clap'], ['turn', 'swan'], ['axel', 'leap']];
+  const flip = {};
+  const reactTo = (v) => { flip[v] = flip[v] === undefined ? (Math.random() < 0.5 ? 0 : 1) : 1 - flip[v]; return REACT[v][flip[v]]; };
+  let scoredAt = 0;
   const COLORS = ['#B79CFF', '#FF9EC4', '#FFD98A', '#8FE3C0', '#FFFFFF', '#FFC9A3'];
   const HEART = '<svg viewBox="-6 -6 12 12"><path fill="#FF9EC4" d="M0 3.800C-3.100 .700-6-1.200-6-3.900A3.100 3.100 0 0 1 0-5.100 3.100 3.100 0 0 1 6-3.900C6-1.200 3.100 .700 0 3.800z"/></svg>';
   const STAR = (c) => '<svg viewBox="-6 -6 12 12"><path fill="' + c + '" d="M0-6 1.600-1.600 6 0 1.600 1.600 0 6-1.600 1.600-6 0-1.600-1.600z"/></svg>';
@@ -55,29 +59,54 @@ const Cheer = (() => {
   const centerOf = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 
   // плашка сверху — когда персонажа на экране не видно
-  let islTm = 0;
-  function island(text, mood) {
+  // Мелли в плашке живая: холст на это время переезжает сюда, потом возвращается на «Сегодня»
+  let islTm = 0, dropTm = 0;
+  const STILL = { love: 'love', care: 'care', calm: 'care' };
+  function island(text, o) {
     const el = $('#island');
     if (!el) return;
-    el.innerHTML = '<span class="isl-pet">' + Zef.html(mood === 'love' ? 'love' : 'joy') + '</span><p>' + esc(nb(text)) + '</p>';
-    el.classList.add('on');
-    clearTimeout(islTm);
-    islTm = setTimeout(() => el.classList.remove('on'), 2600 + text.length * 55);
+    clearTimeout(dropTm); clearTimeout(islTm);
+    const old = $('.zef', el);
+    if (old) Zef.drop(old);
+    el.innerHTML = '<span class="isl-pet" data-zefbox>' + Zef.html(STILL[o.mood] || 'joy') + '</span><p>' + esc(nb(text)) + '</p>';
+    el.style.marginTop = window.visualViewport ? Math.max(0, window.visualViewport.offsetTop) + 'px' : ''; // открыта клавиатура — экран сдвинут
+    if (o.act) Zef.mount($('.zef', el), { mood: o.mood || 'joy', idle: false, act: o.act });
+    const go = () => el.classList.add('on');
+    if (el.classList.contains('on')) go(); else requestAnimationFrame(() => requestAnimationFrame(go)); // сначала приготовить, потом двигать
+    islTm = setTimeout(hideIsland, Math.max(2600 + text.length * 55, o.act ? 4600 : 0));
   }
-  ACT.island = () => { clearTimeout(islTm); $('#island').classList.remove('on'); };
-  const hideIsland = () => { const el = $('#island'); if (el) el.classList.remove('on'); };
+  ACT.island = () => hideIsland();
+  function hideIsland() {
+    const el = $('#island');
+    clearTimeout(islTm);
+    if (!el || !el.classList.contains('on')) return;
+    el.classList.remove('on');
+    clearTimeout(dropTm);
+    dropTm = setTimeout(() => { const z = $('.zef', el); if (z) Zef.drop(z); }, 420);
+  }
 
-  // сказать фразу: в облачке у персонажа, а если его не видно — плашкой сверху
-  function say(text, d, mood) {
-    SAY = { d, text };
-    sayText(text, true);
-    const p = $('#tswipe .say');
-    const r = p ? p.getBoundingClientRect() : null;
-    if (!r || r.top < 50 || r.bottom > window.innerHeight - 40) island(text, mood); else hideIsland();
+  // видно ли Мелли с её облачком (учитываем и клавиатуру)
+  function seen() {
+    const p = $('#tswipe .say'), r = p ? p.getBoundingClientRect() : null, v = window.visualViewport;
+    const top = v ? v.offsetTop : 0, h = v ? v.height : window.innerHeight;
+    return !!r && r.top >= top + 50 && r.bottom <= top + h - 40;
+  }
+  // сказать фразу и показать движение: на «Сегодня», а если Мелли не видно — плашкой сверху. o: {mood, act}
+  function say(text, d, o) {
+    if (text) { SAY = { d, text }; sayText(text, true); }
+    if (seen()) {
+      hideIsland();
+      const z = $('#tswipe .pet .zef');
+      if (z && Zef.at !== z) { Zef.drop(Zef.at); petMount(); } // была в плашке — сразу обратно
+      petMood(o.mood, 5200);
+      if (o.act) Zef.play(o.act);
+    } else if (text) island(text, o);
+    else if (o.act) Zef.play(o.act);
   }
 
   // ---------- круглые серии ----------
   let mileTm = 0;
+  const SHOW = { first: [[0.25, 'party'], [5.8, 'wave']], log: [[0.25, 'axel'], [4.2, 'clap'], [6.9, 'wave']], food: [[0.25, 'spin'], [3.6, 'dance'], [7.5, 'like']], sport: [[0.25, 'leap'], [4.1, 'lift']] };
   function closeMile() {
     const el = $('.mile');
     clearTimeout(mileTm);
@@ -101,7 +130,7 @@ const Cheer = (() => {
     el.classList.add('on');
     hideIsland();
     // Мелли выступает, пока окно открыто
-    if (Zef.mount($('.zef', el), { mood: 'joy', idle: false })) Zef.script([[0.25, 'axel'], [4.1, 'spin'], [7.2, 'wave']]);
+    if (Zef.mount($('.zef', el), { mood: 'joy', idle: false })) Zef.script(SHOW[m.kind] || SHOW.log);
     const ok = $('.btn', el);
     if (ok) ok.focus({ preventScroll: true }); // с клавиатуры: стрелки и Enter — уже окну, а не шкале под ним
     setTimeout(() => { const pet = $('.mile-pet', el); if (pet) { const [x, y] = centerOf(pet); burst(x, y, 'confetti', 44); } }, 180);
@@ -126,15 +155,14 @@ const Cheer = (() => {
     const key = d + ':' + k, t = Date.now();
     // окно за серию — только после неплохой оценки: рядом со словами поддержки «Ура!» было бы не к месту
     const mile = (rest || v >= 5) && mileCheck(rest ? 'rest' : k, d, first);
-    petMood(v && v < 5 ? 'love' : 'joy', v && v < 5 ? 5200 : 3800);
-    Zef.play(rest ? 'yawn' : REACT[v]); // отвечает на каждую оценку, даже если фраза та же
+    scoredAt = t;
+    const how = { mood: rest || v >= 5 ? 'joy' : v < 3 ? 'love' : 'care', act: reactTo(rest ? 0 : v) }; // отвечает на каждую оценку, даже если фраза та же
     const kind = Core.cheerKind(k, v, rest);
-    if (last[key] && last[key].kind === kind && t - last[key].t < 20000) return; // оценку поправили — второй раз то же самое не говорим
+    if (last[key] && last[key].kind === kind && t - last[key].t < 20000) { say('', d, how); return; } // оценку поправили — второй раз то же самое не говорим
     last[key] = { t, kind };
     const text = phrase(kind, d !== todayStr());
-    const mood = rest ? 'joy' : v >= 8 ? 'cheer' : v >= 5 ? 'happy' : 'love';
-    if (text) say(text, d, mood);
+    say(text, d, how);
     if (el && !mile) { const [x, y] = centerOf(el); requestAnimationFrame(() => burst(x, y, rest ? 'spark' : v >= 8 ? 'confetti' : v >= 5 ? 'spark' : 'heart')); } // искры — следующим кадром: касание отвечает сразу
   }
-  return { score, burst, island, mileShow, closeMile };
+  return { score, say, seen, busy: () => Date.now() - scoredAt < 1500, burst, island, mileShow, closeMile };
 })();

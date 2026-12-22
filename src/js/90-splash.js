@@ -65,7 +65,7 @@ const Splash = (() => {
       name: 'Шкала',
       html: () => {
         const X0 = 16, PW = 23.2, ST = 27.2, Y = 192, PH = 46;
-        let s = mel(X0 + 7 * ST + PW / 2, 131, 122, 'joy') + '<div class="sp-card" style="' + xy(4, 130) + ';width:' + u(292) + ';height:' + u(126) + '" data-f="0.3"></div>'
+        let s = mel(X0 + 7 * ST + PW / 2, 127, 122, 'joy') + '<div class="sp-card" style="' + xy(4, 130) + ';width:' + u(292) + ';height:' + u(126) + '" data-f="0.3"></div>'
           + '<div class="sp-rh" style="' + xy(16, 144) + '" data-f="0.55">' + icon('food') + '<span>Питание</span></div>'
           + '<div class="sp-rv" style="right:' + u(18) + ';top:' + u(146) + ';color:' + C[8] + '" data-p="5.0"><i>очень хорошо</i><b>8</b></div>';
         for (let i = 1; i <= 10; i++) {
