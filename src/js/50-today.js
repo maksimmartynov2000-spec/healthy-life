@@ -46,10 +46,16 @@ SCREENS.today = () => {
     + '<div class="pager">' + weekHtml(d, today) + '</div>'
     + '<div class="pager">' + dayBody(d) + '</div>';
 };
+// день открыт листанием: сам день (и неделя, если она другая) уже на месте — осталось обновить заголовок и отметку в неделе
+function dayDone(d) {
+  const today = todayStr(), w = $('#week');
+  $('#ttop').innerHTML = nb(topHtml(d, today));
+  if (w && !w.querySelector('.wd.sel[data-d="' + d + '"]')) w.outerHTML = nb(weekHtml(d, today));
+}
 SWIPES.today = [
-  { area: '.week', cur: shownDay, step: (d, dir) => Core.addDays(d, 7 * dir), set: setDay,
+  { area: '.week', cur: shownDay, step: (d, dir) => Core.addDays(d, 7 * dir), set: setDay, done: dayDone,
     panes: (f, t) => [['#week', weekHtml(t, todayStr())], ['#tswipe', dayBody(t)]], fade: ['.top-t'] },
-  { area: '#app', cur: shownDay, step: (d, dir) => Core.addDays(d, dir), set: setDay,
+  { area: '#app', cur: shownDay, step: (d, dir) => Core.addDays(d, dir), set: setDay, done: dayDone,
     panes: (f, t) => [['#tswipe', dayBody(t)], ['#week', Core.weekStart(t) !== Core.weekStart(f) ? weekHtml(t, todayStr()) : null]], fade: ['.top-t'] },
 ];
 ACT['t-day'] = (el) => { const d = el.dataset.d, cur = shownDay(); if (d !== cur) slide(d > cur ? 1 : -1, d); };
@@ -86,10 +92,10 @@ function sayOf(d, x) {
 const STARS = [[8, 18, 1], [17, 62, 0], [29, 12, 2], [44, 30, 0], [58, 10, 1], [70, 24, 2], [83, 58, 0], [93, 34, 1], [52, 78, 2], [36, 88, 0]];
 function sceneHtml(d, x, fut) {
   const text = SAY && SAY.d === d ? SAY.text : sayOf(d, x);
-  return '<section class="scene"><div class="sky" aria-hidden="true">'
+  return '<section class="scene" data-zefbox><div class="sky" aria-hidden="true">'
     + STARS.map(([l, t, k]) => '<i class="star s' + k + '" style="left:' + l + '%;top:' + t + '%"></i>').join('')
     + '<svg class="moon" viewBox="0 0 40 40"><path d="M33 24.500A14.500 14.500 0 0 1 15.500 7 14.500 14.500 0 1 0 33 24.500z"/></svg></div>'
-    + '<button type="button" class="pet" data-a="pet" aria-label="' + esc(DOC.pet.name) + '">' + bunnySvg(moodOf(d, x)) + '</button>'
+    + '<button type="button" class="pet" data-a="pet" aria-label="' + esc(DOC.pet.name) + '">' + Zef.html(moodOf(d, x)) + '</button>'
     + '<div class="say"><p id="say">' + esc(nb(text)) + '</p></div></section>';
 }
 function rateValue(k, x) {
@@ -162,26 +168,48 @@ addEventListener('resize', () => { if (TAB === 'today') sayFit(); });
 let moodTm = 0;
 // настроение персонажа: mood на ms миллисекунд (потом — обычное для дня) или насовсем
 function petMood(mood, ms) {
-  const svg = $('#tswipe .pet .bunny');
-  if (!svg) return;
+  const el = $('#tswipe .pet .zef');
+  if (!el) return;
   clearTimeout(moodTm);
-  svg.setAttribute('class', 'bunny ' + mood);
+  Zef.setStill(el, mood);
+  if (Zef.at === el) Zef.mood(mood);
   if (ms) moodTm = setTimeout(() => { const d = shownDay(); petMood(moodOf(d, Core.dayOf(DOC, d))); }, ms);
 }
 ACT.pet = () => {
-  const d = shownDay(), svg = $('#tswipe .pet .bunny');
-  if (!svg) return;
+  const d = shownDay();
   if (d > todayStr()) { sayText('Тс-с… Я сплю. Приходи в этот день.', true); SAY = { d, text: 'Тс-с… Я сплю. Приходи в этот день.' }; return; }
   const text = phrase('tap');
   SAY = { d, text };
   sayText(text, true);
-  svg.classList.remove('poke');
-  svg.getBoundingClientRect();
-  svg.classList.add('poke');
+  let k = petLast;
+  while (k === petLast) k = PET_ACTS[Math.floor(Math.random() * PET_ACTS.length)];
+  petLast = k;
+  Zef.play(k, { s: Math.random() < 0.5 ? -1 : 1 });
 };
+const PET_ACTS = ['oops', 'wave', 'spin', 'hop', 'tilt', 'scarf', 'turn', 'lap'];
+let petLast = '';
+// Живая Мелли на «Сегодня»: холст переезжает в сцену открытого дня. keep — тот же день, движения не прерывать;
+// dir — день только что перелистнули: качнулась, как после остановки
+let PET_DIR = 0;
+function petMount(act) {
+  const el = TAB === 'today' && started() && $('#tswipe .pet .zef');
+  if (!el || Splash.pet) return; // на заставке Мелли сейчас нужна сама
+  const d = shownDay(), dir = PET_DIR;
+  PET_DIR = 0;
+  if (!Zef.mount(el, { mood: moodOf(d, Core.dayOf(DOC, d)), keep: !dir, lap: true })) return;
+  if (dir) Zef.nudge(-dir * 1.7);
+  if (act) Zef.play(act);
+}
+AFTER.push(() => petMount());
+// палец на Мелли — она сминается под ним, отпустили — пружинит
+const zefUnder = (e) => { const f = Zef.at, p = f && e.target.closest && e.target.closest('[data-zpet], .pet'); return !!p && p.contains(f); };
+document.addEventListener('pointerdown', (e) => { if (zefUnder(e)) Zef.press(e.clientX, e.clientY); }, { passive: true });
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => Zef.release(), { passive: true });
 
 // ---------- оценка: касание или движение пальца по шкале ----------
-let MET = null, metAt = 0;
+let MET = null, metAt = 0, scrollAt = 0;
+window.addEventListener('scroll', () => { scrollAt = performance.now(); }, { passive: true });
+const metPaint = () => { if (MET && MET.tm) { clearTimeout(MET.tm); MET.tm = 0; } if (MET) meterPaint(MET.el, MET.v); };
 const meterAt = (el, x) => { const r = el.getBoundingClientRect(); return Math.max(1, Math.min(10, Math.floor((x - r.left) / r.width * 10) + 1)); };
 function applyScore(k, d, v, el) {
   const first = Core.ratedCount(DOC) === 0;
@@ -193,23 +221,26 @@ function applyScore(k, d, v, el) {
   if (v) Cheer.score(k, d, v, false, pill || el, first);
 }
 document.addEventListener('pointerdown', (e) => {
-  const el = e.target.closest && e.target.closest('.meter');
+  const on = hitEl(e, e.target), el = on.closest && on.closest('.meter');
   if (!el || el.closest('.pg-nb') || e.button || SLIDING) return;
+  if (performance.now() - scrollAt < 120) return; // касание остановило прокрутку — это не оценка
   const d = shownDay();
   if (!canEdit(d)) return;
   const k = el.dataset.k, x = Core.dayOf(DOC, d);
-  MET = { el, k, d, was: x[k], rest: k === 'sport' && !!x.rest, v: meterAt(el, e.clientX), id: e.pointerId, moved: false };
-  meterPaint(el, MET.v);
+  MET = { el, k, d, was: x[k], rest: k === 'sport' && !!x.rest, v: meterAt(el, e.clientX), id: e.pointerId, moved: false, tm: 0 };
+  // пальцем: красим чуть погодя — вдруг это начало прокрутки, и шкала бы мигнула
+  if (e.pointerType === 'touch') MET.tm = setTimeout(metPaint, 70); else metPaint();
   try { el.setPointerCapture(e.pointerId); } catch (err) { /* не страшно */ }
 });
 document.addEventListener('pointermove', (e) => {
   if (!MET || e.pointerId !== MET.id) return;
   const v = meterAt(MET.el, e.clientX);
-  if (v !== MET.v) { MET.v = v; MET.moved = true; meterPaint(MET.el, v); }
+  if (v !== MET.v) { MET.v = v; MET.moved = true; metPaint(); }
 });
 document.addEventListener('pointerup', (e) => {
   const m = MET;
   if (!m || e.pointerId !== m.id) return;
+  clearTimeout(m.tm);
   MET = null;
   let v = m.v;
   // повторное касание той же оценки снимает её (но не сразу после того, как поставили: защита от двойного касания)
@@ -219,12 +250,14 @@ document.addEventListener('pointerup', (e) => {
 });
 document.addEventListener('pointercancel', (e) => {
   if (!MET || e.pointerId !== MET.id) return;
+  clearTimeout(MET.tm);
   meterPaint(MET.el, MET.was); // палец ушёл в прокрутку — оценка не меняется
   MET = null;
 });
 document.addEventListener('keydown', (e) => {
   const el = e.target.closest && e.target.closest('.meter');
   if (!el || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Backspace', 'Delete'].includes(e.key)) return;
+  if (SHEETS.length || $('.mile')) return; // открыто окно — шкалу под ним не трогаем
   const d = shownDay();
   if (!canEdit(d)) return;
   e.preventDefault();

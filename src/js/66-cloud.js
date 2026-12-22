@@ -40,7 +40,7 @@ async function cloudConnect() {
   refresh();
   // на новом устройстве сразу предлагаем вернуть записи; там, где записи есть, — сразу первая копия
   if (firstTime && !Cloud.hasDays()) { toast('Облако подключено'); cloudRestore(true); return; }
-  try { await Cloud.save(); toast('Облако подключено, копия сохранена'); } catch (e) { toast('Облако подключено'); }
+  try { await Cloud.save(); toast('Облако подключено, копия сохранена'); } catch (e) { if (!Cloud.err) toast('Облако подключено'); } // ключ только для чтения — об этом скажет само окно
   if (SHEETS[SHEETS.length - 1] === sh) sheetRender();
   refresh();
 }
@@ -62,6 +62,8 @@ async function cloudRestore(quiet) {
   let doc = null, bad = '';
   try { doc = await Cloud.fetchAll(); } catch (e) { bad = e && e.kind === 'net' ? CLOUD_MSG.net : 'Не получилось открыть облако. Попробуй чуть позже.'; }
   if (sh && sh.form) { sh.form.wait = 0; if (SHEETS[SHEETS.length - 1] === sh) sheetRender(); }
+  if (Cloud.err) { refresh(); if (SHEETS[SHEETS.length - 1] === sh) sheetRender(); return; } // ключ перестал работать — окно просит новый
+  if (sh && SHEETS[SHEETS.length - 1] !== sh) return; // окно закрыли, пока копия скачивалась, — не навязываемся
   if (bad) { toast(bad, { ms: 3600 }); return; }
   if (!doc) { if (!quiet) toast('В облаке пока нет копий'); return; }
   importPreview(doc, 'Восстановить из облака');
@@ -82,6 +84,7 @@ ACT.cloud = () => {
   const go = (f, text) => '<button type="button" class="btn wide pri" data-a="cloud-connect"' + (f.wait ? ' disabled' : '') + '>' + (f.wait ? 'Проверяю…' : text) + '</button>';
   openSheet({
     title: 'Копия в облаке',
+    cloud: true,
     form: { key: '', err: '', wait: 0 },
     body: (f) => {
       if (!Cloud.on) {

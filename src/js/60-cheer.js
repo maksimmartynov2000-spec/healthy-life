@@ -2,6 +2,7 @@
 // Ненавязчиво: только за сегодня и вчера, не чаще раза в 20 секунд на одну оценку; выключается в настройках.
 const Cheer = (() => {
   const last = {};
+  const REACT = ['', 'hug', 'comfort', 'sigh', 'slip', 'nod', 'glide', 'hop', 'spin', 'turn', 'axel']; // на каждую оценку — своё движение
   const COLORS = ['#B79CFF', '#FF9EC4', '#FFD98A', '#8FE3C0', '#FFFFFF', '#FFC9A3'];
   const HEART = '<svg viewBox="-6 -6 12 12"><path fill="#FF9EC4" d="M0 3.800C-3.100 .700-6-1.200-6-3.900A3.100 3.100 0 0 1 0-5.100 3.100 3.100 0 0 1 6-3.900C6-1.200 3.100 .700 0 3.800z"/></svg>';
   const STAR = (c) => '<svg viewBox="-6 -6 12 12"><path fill="' + c + '" d="M0-6 1.600-1.600 6 0 1.600 1.600 0 6-1.600 1.600-6 0-1.600-1.600z"/></svg>';
@@ -58,7 +59,7 @@ const Cheer = (() => {
   function island(text, mood) {
     const el = $('#island');
     if (!el) return;
-    el.innerHTML = '<span class="isl-pet">' + bunnySvg(mood === 'love' ? 'love still' : 'joy still') + '</span><p>' + esc(nb(text)) + '</p>';
+    el.innerHTML = '<span class="isl-pet">' + Zef.html(mood === 'love' ? 'love' : 'joy') + '</span><p>' + esc(nb(text)) + '</p>';
     el.classList.add('on');
     clearTimeout(islTm);
     islTm = setTimeout(() => el.classList.remove('on'), 2600 + text.length * 55);
@@ -81,9 +82,8 @@ const Cheer = (() => {
     const el = $('.mile');
     clearTimeout(mileTm);
     if (!el) return;
-    l3dStop($('.l3d', el));
     el.classList.remove('on');
-    setTimeout(() => el.remove(), REDUCED() ? 0 : 280);
+    setTimeout(() => { Zef.drop($('.zef', el)); el.remove(); }, REDUCED() ? 0 : 280);
   }
   ACT['mile-ok'] = closeMile;
   function mileShow(m) {
@@ -94,14 +94,16 @@ const Cheer = (() => {
     el.className = 'mile';
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
-    el.innerHTML = '<div class="mile-bg" data-a="mile-ok"></div><div class="mile-card"><div class="mile-pet">' + l3dHtml('jump', 'cheer') + '</div>'
+    el.innerHTML = '<div class="mile-bg" data-a="mile-ok"></div><div class="mile-card" data-zefbox><div class="mile-pet" data-zpet>' + Zef.html('joy') + '</div>'
       + '<h2>' + esc(nbText(title)) + '</h2><p>' + esc(nbText(t[1])) + '</p><button type="button" class="btn pri wide" data-a="mile-ok">Ура!</button></div>';
     document.body.appendChild(el);
     el.offsetWidth;
     el.classList.add('on');
     hideIsland();
-    // 3D-Луня прыгает, пока окно открыто (не загрузилась — прыгает плоская)
-    l3dMount($('.l3d', el)).then((pe) => { if (pe) setTimeout(() => { if (pe.isConnected) l3dPlay(pe, 0); }, 250); });
+    // Мелли выступает, пока окно открыто
+    if (Zef.mount($('.zef', el), { mood: 'joy', idle: false })) Zef.script([[0.25, 'axel'], [4.1, 'spin'], [7.2, 'wave']]);
+    const ok = $('.btn', el);
+    if (ok) ok.focus({ preventScroll: true }); // с клавиатуры: стрелки и Enter — уже окну, а не шкале под ним
     setTimeout(() => { const pet = $('.mile-pet', el); if (pet) { const [x, y] = centerOf(pet); burst(x, y, 'confetti', 44); } }, 180);
     mileTm = setTimeout(closeMile, 9000);
   }
@@ -113,7 +115,6 @@ const Cheer = (() => {
     seen.push(key);
     while (seen.length > 60) seen.shift();
     store.set('miles', seen);
-    l3dLoad('jump'); // пока ждём окно — кадры уже грузятся
     setTimeout(() => mileShow(m), REDUCED() ? 200 : 900);
     return true;
   }
@@ -125,13 +126,14 @@ const Cheer = (() => {
     const key = d + ':' + k, t = Date.now();
     // окно за серию — только после неплохой оценки: рядом со словами поддержки «Ура!» было бы не к месту
     const mile = (rest || v >= 5) && mileCheck(rest ? 'rest' : k, d, first);
+    petMood(v && v < 5 ? 'love' : 'joy', v && v < 5 ? 5200 : 3800);
+    Zef.play(rest ? 'yawn' : REACT[v]); // отвечает на каждую оценку, даже если фраза та же
     const kind = Core.cheerKind(k, v, rest);
     if (last[key] && last[key].kind === kind && t - last[key].t < 20000) return; // оценку поправили — второй раз то же самое не говорим
     last[key] = { t, kind };
-    const text = phrase(kind);
+    const text = phrase(kind, d !== todayStr());
     const mood = rest ? 'joy' : v >= 8 ? 'cheer' : v >= 5 ? 'happy' : 'love';
     if (text) say(text, d, mood);
-    petMood(mood, mood === 'love' ? 4200 : 2400);
     if (el && !mile) { const [x, y] = centerOf(el); burst(x, y, rest ? 'spark' : v >= 8 ? 'confetti' : v >= 5 ? 'spark' : 'heart'); }
   }
   return { score, burst, island, mileShow, closeMile };

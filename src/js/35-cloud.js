@@ -107,7 +107,10 @@ const Cloud = (() => {
     if (!Core.cloudDue(st, t, docHash(), hasDays())) return;
     const failed = !!st.tried && st.tried !== st.at; // последняя попытка не удалась: не чаще раза в час (хранилище не найдено — раза в сутки)
     if (!force && failed && Math.abs(t - st.tried) < (st.err ? 24 : 1) * HOUR) return;
-    const show = () => { if (TAB === 'set' && !SHEETS.length) refresh(); }; // строка «Копия в облаке» в настройках
+    const show = () => { // строка «Копия в облаке» в настройках и открытое окно о ней
+      const top = SHEETS[SHEETS.length - 1];
+      if (top && top.opts.cloud) { sheetKeep(); sheetRender(); } else if (TAB === 'set' && !top) refresh();
+    };
     save().then(show, show); // не вышло — повторим в следующий раз
   }
 
@@ -132,6 +135,8 @@ const Cloud = (() => {
     get at() { return st.at || 0; },
     get err() { return st.err || ''; },
     get fresh() { return !!st.at && st.hash === docHash(); }, // в облаке — то же, что на устройстве
-    connect, disconnect, save, tick, fetchAll, hasDays,
+    connect, disconnect, save, tick, hasDays,
+    // ключ перестал работать — запоминаем и здесь, а не только при сохранении
+    fetchAll: () => fetchAll().catch((e) => { if (e instanceof CloudError && e.kind === 'auth') { st.err = 'auth'; keep(); } throw e; }),
   };
 })();

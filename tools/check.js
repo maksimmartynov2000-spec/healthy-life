@@ -1,19 +1,16 @@
 // Проверка приложения в настоящем браузере (Chromium, Playwright).
-//   node tools/check.js          — всё (около 9 минут); node tools/check.js splash — только заставка (ещё view, scenes, cloud, upd)
-//   node tools/check.js quick    — только iPhone 12 Pro Max и iPad mini лёжа, сценарии те же
-// Вид: все экраны и окна на 11 размерах экрана — нет прокрутки вбок, ничего за краем, кнопки не меньше 44 px,
-//   поля не мельче 16 px, текст не мельче 12 px, текст не обрезан, окно целиком на экране.
-// Сценарии касаниями: знакомство, оценки (касание, движение пальца, отмена, снять), день отдыха, факторы, заметка,
-//   сохранение, листание дней и недель, будущий день, вопрос после полуночи, календарь (лента в обе стороны,
-//   «К сегодняшнему дню», фактор, год), настройки, факторы и группы, копия в файл и обратно, круглые серии,
-//   «уменьшение движения», клавиатура и мышь, самообновление, работа без интернета, скорость на 1500 днях.
-// Заставка: шесть сцен на всех экранах (последний кадр), ход по шагам, касание с 5-й секунды, сама через 10 с,
-//   не та же сцена подряд, «уменьшение движения», нет после самообновления.
-// 3D-Луня (luna3d): кадры совпадают с таблицей, лента шагает ровно на кадр, машет и прыгает, в заставке — кадры
-//   по расписанию сцены, без файла — плоская.
-// Копия в облаке (cloud): GitHub подменён хранилищем в памяти — ключ, первая копия, раз в неделю, сбои, восстановление.
-//   Без подмены любой запрос к GitHub — ошибка проверки: без ключа приложение в сеть не ходит.
-// Скриншоты — в .work/check/ (в git не попадают): посмотреть их глазами.
+//   node tools/check.js              — всё подряд (около 12 минут)
+//   node tools/check.js cal night    — только эти части; части можно запускать одновременно, у каждой свои папки
+//   node tools/check.js view size=i12pm,i15 — вид только на этих экранах; quick — iPhone 12 Pro Max и iPad mini лёжа
+// Части: view — все экраны и окна на 11 размерах (нет прокрутки вбок, ничего за краем, кнопки не меньше 44 px, поля
+//   не мельче 16 px, текст не мельче 12 px и не обрезан, окно целиком на экране);
+//   scenes — сценарии касаниями, их тоже можно по одному: day, swipe, night, cal, set, copy, streak, reduced, desk,
+//   rotate, midnight, many; edges — редкие случаи; zef — Мелли в 3D (WebGL настоящий, рисует процессор);
+//   sview — последний кадр всех сцен заставки на всех экранах (size= тоже годится), splash — заставка по секундам
+//   (отдельно от тяжёлых частей: в ней важно время); cloud — копия в облаке; upd — обновление в фоне и работа без интернета.
+// GitHub подменён хранилищем в памяти; без подмены любой запрос к нему — ошибка: без ключа приложение в сеть не ходит.
+// Во всех частях, кроме zef, 3D выключено (window.__noGl): вместо Мелли — её картинка, так быстрее.
+// Скриншоты — в .work/check-<часть>/ (в git не попадают): посмотреть их глазами.
 const { chromium } = require('playwright');
 const http = require('http');
 const fs = require('fs');
@@ -32,12 +29,17 @@ const SITE = path.join(ROOT, '.work', 'site' + PART);
 fs.rmSync(SITE, { recursive: true, force: true });
 fs.mkdirSync(SITE, { recursive: true });
 const SRC = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-for (const f of ['sw.js', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'luna-jump.webp', 'luna-wave.webp', 'luna-hop.webp', 'luna-sleep.webp', 'luna-hug.webp']) fs.copyFileSync(path.join(ROOT, f), path.join(SITE, f));
+const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+for (const f of ['manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync(path.join(ROOT, f), path.join(SITE, f));
 // копия сайта: в ней меняем метку и номер версии, чтобы изобразить «вышла новая версия»
-const put = (build, ver) => fs.writeFileSync(path.join(SITE, 'index.html'),
+const putPage = (build, ver) => fs.writeFileSync(path.join(SITE, 'index.html'),
   SRC.replace(/(name="app-build" content=")[^"]*/, '$1' + build).replace(/(name="app-version" content=")[^"]*/, '$1' + (ver || 1)));
+const putSw = (build) => fs.writeFileSync(path.join(SITE, 'sw.js'), SW.replace(/^const BUILD = '[^']*';$/m, "const BUILD = '" + build + "';"));
+const put = (build, ver) => { putPage(build, ver); putSw(build); };
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png', webp: 'image/webp' };
+const hits = []; // что просили у сайта
 const server = http.createServer((req, res) => {
+  hits.push(req.url);
   const p = path.join(SITE, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html'));
   if (!p.startsWith(SITE) || !fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'Content-Type': TYPES[p.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
@@ -68,24 +70,28 @@ const SIZES = [
 ].filter((s) => (SIZE.length ? SIZE.includes(s[0]) : !QUICK || s[0] === 'i12pm' || s[0] === 'miniL'));
 const PHONE = [428, 926];
 
-let browser, URL0;
+let browser, browserGl, URL0;
+
 const allErrs = [];
 // открыть приложение: o = {doc, started, now, reduced, mouse, sw, keys: {ключ: значение}, tag}
 async function open(size, o) {
   o = o || {};
   const [w, h] = size;
-  const ctx = await browser.newContext({
+  if (o.gl && !browserGl) browserGl = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const ctx = await (o.gl ? browserGl : browser).newContext({
     viewport: { width: w, height: h }, deviceScaleFactor: o.dpr || 1, hasTouch: !o.mouse, isMobile: !o.mouse && w < 1200,
     userAgent: o.ua || undefined, colorScheme: o.scheme || 'dark', reducedMotion: o.reduced ? 'reduce' : 'no-preference', timezoneId: TZ, locale: 'ru-RU', acceptDownloads: true,
   });
   // GitHub в проверках подменён (o.gh — ghMock()); без подмены любой запрос туда — ошибка: приложение без ключа в сеть не ходит
   await ctx.route('https://api.github.com/**', (route) => (o.gh ? o.gh.handle(route) : (allErrs.push((o.tag || '') + ' лишний запрос к GitHub: ' + route.request().url()), route.abort())));
   const page = await ctx.newPage();
+  page.setDefaultTimeout(10000);
   page.on('pageerror', (e) => allErrs.push((o.tag || '') + ' ' + String(e)));
-  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(m.text())) allErrs.push((o.tag || '') + ' ' + m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_INTERNET_DISCONNECTED|CONTEXT_LOST_WEBGL/.test(m.text())) allErrs.push((o.tag || '') + ' ' + m.text()); });
   await page.addInitScript((a) => {
     window.__now = a.now;
     if (!a.sw) window.__noSw = true;
+    if (!a.gl) window.__noGl = true; else window.__zefKeep = true;
     if (!a.splash) window.__noSplash = true;
     if (!localStorage.getItem('chk:seeded')) {
       localStorage.setItem('chk:seeded', '1');
@@ -93,7 +99,7 @@ async function open(size, o) {
       if (a.started) localStorage.setItem('bal:started', '1');
       for (const k of Object.keys(a.keys || {})) localStorage.setItem('bal:' + k, JSON.stringify(a.keys[k]));
     }
-  }, { now: o.now === undefined ? NOW : o.now, sw: !!o.sw, splash: !!o.splash, doc: o.doc || null, started: o.started !== false && (o.started || !!o.doc), keys: o.keys || null });
+  }, { now: o.now === undefined ? NOW : o.now, sw: !!o.sw, gl: !!o.gl, splash: !!o.splash, doc: o.doc || null, started: o.started !== false && (o.started || !!o.doc), keys: o.keys || null });
   await page.goto(o.url || URL0);
   await page.waitForTimeout(250);
   const cdp = o.mouse ? null : await ctx.newCDPSession(page);
@@ -107,8 +113,9 @@ async function open(size, o) {
       await loc.evaluate((el) => {
         const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
         const hit = y > 0 && y < window.innerHeight ? document.elementFromPoint(x, y) : null;
-        if (!hit || !(el.contains(hit) || hit.contains(el))) el.scrollIntoView({ block: 'center' });
-      });
+        if (!hit || !(el.contains(hit) || hit.contains(el))) { el.scrollIntoView({ block: 'center' }); return true; }
+        return false;
+      }).then((moved) => moved && page.waitForTimeout(140)); // сразу после прокрутки касание шкалы — это остановка прокрутки, а не оценка
       // дождаться, пока элемент встанет на место (окно выезжает, экран доезжает)
       let b = await loc.boundingBox();
       for (let i = 0; i < 25; i++) {
@@ -129,7 +136,7 @@ async function open(size, o) {
       for (let i = 1; i <= steps; i++) { await T.touch('touchMove', x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps); await page.waitForTimeout(16); }
       await T.touch('touchEnd');
     },
-    // листнуть день: палец идёт по сцене с зайчиком (dir 1 — следующий день, −1 — предыдущий)
+    // листнуть день: палец идёт по сцене с Мелли (dir 1 — следующий день, −1 — предыдущий)
     flick: async (dir, steps) => {
       const b = await page.locator('#tswipe .scene').boundingBox(), y = b.y + b.height / 2, x1 = w * (dir > 0 ? 0.78 : 0.28), x2 = w * (dir > 0 ? 0.25 : 0.8);
       await T.swipe(x1, y, x2, y + 4, steps);
@@ -223,7 +230,7 @@ function layoutProbe(opt) {
   const small = W < 375;
   for (const el of root.querySelectorAll('*')) {
     if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
-    if (el.closest('.l3d-box img')) continue; // сетка кадров 3D-Луни: видно только окно .l3d-box, остальное обрезано
+    if (el.closest('.isl-pet')) continue; // в плашке — крупно лицо Мелли, остальное нарочно обрезано
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || off(el)) continue;
     if (!sheet && el.closest('#sheets, .mile')) continue;
@@ -281,6 +288,7 @@ async function bottomFree(T, name) {
     const els = [...document.querySelectorAll('#app button, #app textarea, #app .ver, #app .hint')].filter((e) => e.getBoundingClientRect().height && !e.closest('.pg-nb, [aria-hidden="true"]'));
     const last = els.map((e) => e.getBoundingClientRect().bottom).reduce((a, b) => Math.max(a, b), 0);
     window.scrollTo(0, 0);
+    await new Promise((x) => setTimeout(x, 160));
     return { wide, last: Math.round(last), top: Math.round(tabs.top), H: window.innerHeight };
   });
   ok(r.wide ? r.last <= r.H : r.last <= r.top, 'вид ' + name + ': внизу страницы ничего не спрятано под меню', JSON.stringify(r));
@@ -311,6 +319,7 @@ async function viewAll() {
     await T.rate('food', 9);
     await P.waitForTimeout(1300);
     if (await P.locator('.mile').count()) await T.tap('.mile [data-a="mile-ok"].btn');
+    eq((await T.day(TODAY)).food, 9, nm + ': оценка поставлена');
     await P.evaluate(() => window.scrollTo(0, 0));
     await L(T, '11-today-rated');
     // самая длинная фраза — в облачке и в плашке сверху
@@ -425,17 +434,18 @@ async function viewAll() {
 // ======================================================================================================
 async function scenarios() {
   const PH = await browser.newContext().then(async (c) => { const p = await c.newPage(); await p.goto(URL0); const r = await p.evaluate(() => ({ PHRASES, MILE_TEXT })); await c.close(); return r; });
-  const inSet = (text, kind) => PH.PHRASES[kind].map((t) => t.replace('{name}', 'Луня')).includes(text);
-  let T, P;
+  const inSet = (text, kind) => PH.PHRASES[kind].map((t) => t.replace('{name}', 'Мелли')).includes(text);
+  let T, P, doc, x, a, b, bad;
+  const part = (id, title) => { const on = !ONLY.length || ONLY.includes('scenes') || ONLY.includes(id); if (on) console.log(title); return on; };
 
-  console.log('Знакомство, оценки, факторы, заметка:');
+  if (part('day', 'Знакомство, оценки, факторы, заметка:')) {
   T = await open(PHONE, { tag: 'первый запуск' }); P = T.page;
   ok(await P.isVisible('.intro') && !(await P.isVisible('#tabs')), 'первый запуск: приветствие, меню ещё нет');
   await T.tap('[data-a="start"]');
   ok(await P.isVisible('#tabs') && await P.isVisible('#rate-food'), 'после «Начать» — экран «Сегодня»');
   eq(await T.text('h1.dh'), 'Сегодня', 'заголовок «Сегодня»');
   eq(await T.text('.eyebrow'), 'Воскресенье · 20 декабря', 'над заголовком — день недели и дата');
-  eq(await T.say(), 'Привет! Как проходит день?', 'днём зайчик здоровается');
+  eq(await T.say(), 'Привет! Как проходит день?', 'днём Мелли здоровается');
   eq(await P.locator('.fx-empty .chip.sug').count(), 7, 'семь готовых факторов предложены');
   await T.tap('.fx-empty .chip.sug', 0);
   eq(await P.locator('#tswipe .fx .chip[data-a="fx"]').count(), 1, 'готовый фактор добавился касанием');
@@ -453,7 +463,7 @@ async function scenarios() {
   await P.waitForTimeout(400);
   eq(await P.locator('.mile').count(), 0, 'окно закрылось по «Ура!»');
   // движение пальца по шкале
-  let a = await T.box('#rate-sport .pl', 2), b = await T.box('#rate-sport .pl', 6);
+  a = await T.box('#rate-sport .pl', 2); b = await T.box('#rate-sport .pl', 6);
   await T.swipe(a.x, a.y, b.x, b.y, 8);
   await P.waitForTimeout(150);
   eq((await T.day(TODAY)).sport, 7, 'провели пальцем от 3 до 7 — спорт 7');
@@ -478,7 +488,7 @@ async function scenarios() {
   eq(await T.text('#rate-sport .rate-v'), 'нет оценки', 'на карточке — «нет оценки»');
   // день отдыха
   await T.tap('#rate-sport .chip.rest');
-  let x = await T.day(TODAY);
+  x = await T.day(TODAY);
   ok(x.rest === 1 && x.sport === 0, 'день отдыха отмечен');
   eq(await T.text('#rate-sport .rate-v'), 'отдых', 'на карточке — «отдых»');
   ok(inSet(await T.say(), 'rest'), 'после дня отдыха — фраза про отдых', await T.say());
@@ -509,7 +519,7 @@ async function scenarios() {
   ok(await P.evaluate(() => { const t = document.querySelector('#toast'); if (!t.classList.contains('on')) return true; const b = document.querySelector('.sheet [data-a="fx-save"]').getBoundingClientRect(), r = t.getBoundingClientRect(); return r.bottom <= b.top + 1 && getComputedStyle(t).pointerEvents === 'none'; }), 'сообщение не закрывает кнопку окна');
   await T.tap('.sheet [data-a="fx-save"]');
   await P.waitForTimeout(400);
-  let doc = await T.doc();
+  doc = await T.doc();
   const water = Object.values(doc.factors).find((f) => f.name === 'Мало воды');
   ok(water && water.k === 'lv' && water.emo && doc.groups[water.g] && doc.groups[water.g].name === 'Привычки', 'свой фактор с силой 1–3 в новой группе создан');
   const wsel = '#tswipe .chip[data-id="' + water.id + '"]';
@@ -541,20 +551,21 @@ async function scenarios() {
   ok(x.food === 9 && x.sport === 6 && x.f[water.id] === 2 && x.note === 'Гуляла час, ужин лёгкий.', 'после перезапуска всё на месте', JSON.stringify(x));
   eq(await P.inputValue('#note'), 'Гуляла час, ужин лёгкий.', 'заметка видна после перезапуска');
   eq(await T.text('#rate-food .rate-v b'), '9', 'оценка видна после перезапуска');
-  eq(await T.say(), 'День отмечен. Спасибо, что зашла!', 'день отмечен — зайчик благодарит');
-  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .bunny').classList.contains('joy')), 'при высоких оценках зайчик улыбается');
-  // касание зайчика
+  eq(await T.say(), 'День отмечен. Спасибо, что зашла!', 'день отмечен — Мелли благодарит');
+  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .zef').dataset.m === 'joy'), 'при высоких оценках Мелли улыбается');
+  // касание Мелли
   await T.tap('#tswipe .pet');
-  ok(inSet(await T.say(), 'tap'), 'касание зайчика — он отвечает', await T.say());
-  // плашка сверху, когда зайчика не видно
+  ok(inSet(await T.say(), 'tap'), 'касание Мелли — он отвечает', await T.say());
+  // плашка сверху, когда Мелли не видно
   await P.evaluate(() => window.scrollTo(0, 500));
-  await P.waitForTimeout(21000 - 20000 > 0 ? 300 : 0);
+  await P.waitForTimeout(300);
   await P.evaluate(() => { Cheer.score('food', todayStr(), 3, false, null, false); });
   await P.waitForTimeout(300);
-  ok(await P.evaluate(() => document.querySelector('#island').classList.contains('on')), 'зайчика не видно — фраза плашкой сверху');
+  ok(await P.evaluate(() => document.querySelector('#island').classList.contains('on')), 'Мелли не видно — фраза плашкой сверху');
   await T.close();
+  }
 
-  console.log('Листание дней и недель:');
+  if (part('swipe', 'Листание дней и недель:')) {
   T = await open(PHONE, { doc: demo(60, NOW), tag: 'листание' }); P = T.page;
   await T.flick(-1);
   await P.waitForTimeout(600);
@@ -570,8 +581,8 @@ async function scenarios() {
   eq(await T.shown(), '2026-12-21', 'два свайпа влево — завтра');
   eq(await T.text('h1.dh'), 'Завтра', 'заголовок «Завтра»');
   ok(!(await P.locator('#tswipe #rate-food').count()) && !(await P.locator('#tswipe #note').count()), 'на будущий день оценки не ставятся');
-  eq(await T.say(), 'Этот день ещё впереди. Я пока посплю.', 'на будущем дне зайчик спит');
-  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .bunny').classList.contains('sleep')), 'зайчик спит');
+  eq(await T.say(), 'Этот день ещё впереди. Я пока посплю.', 'на будущем дне Мелли спит');
+  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .zef').dataset.m === 'sleep'), 'Мелли спит');
   await look(T, 'sc-future');
   await T.tap('[data-a="t-today"]'); await P.waitForTimeout(600);
   eq(await T.shown(), TODAY, 'кнопка «Сегодня» возвращает');
@@ -583,7 +594,7 @@ async function scenarios() {
   await T.tap('#week .wd', 2); await P.waitForTimeout(600);
   eq(await T.shown(), '2026-12-09', 'касание дня в неделе открывает его');
   eq(await P.locator('.pg-nb').count(), 0, 'после листаний лишних копий нет');
-  // прошлый день можно править, зайчик при этом молчит (день старше вчерашнего)
+  // прошлый день можно править, Мелли при этом молчит (день старше вчерашнего)
   const before = await T.say();
   await T.rate('food', 10);
   eq((await T.day('2026-12-09')).food, 10, 'прошлый день можно оценить');
@@ -592,14 +603,29 @@ async function scenarios() {
   ok(!inSet(await T.say(), 'foodHi'), 'и без фраз-поздравлений', before + ' → ' + await T.say());
   await T.tap('.tab[data-id="today"]'); await P.waitForTimeout(600);
   eq(await T.shown(), TODAY, 'вкладка «Сегодня» возвращает к сегодняшнему дню');
+  // сразу после свайпа — касание: день уже на месте, и оценка (и кнопка) не пропадает
+  for (const [ms, back] of [[60, 1], [160, 2], [260, 3]]) {
+    const c = await T.box('#rate-food .pl', 6);
+    await T.flick(-1); await P.waitForTimeout(ms);
+    await T.touch('touchStart', c.x, c.y); await P.waitForTimeout(30); await T.touch('touchEnd'); await P.waitForTimeout(150);
+    const d = await P.evaluate((n) => Core.addDays(todayStr(), -n), back);
+    eq([await T.shown(), (await T.day(d)).food], [d, 7], 'касание через ' + ms + ' мс после свайпа — оценка на месте');
+  }
+  await T.tap('.tab[data-id="today"]'); await P.waitForTimeout(600);
+  const rc = await T.box('#rate-sport .chip.rest'), rest0 = (await T.day(YDAY)).rest;
+  await T.flick(-1); await P.waitForTimeout(90);
+  await P.touchscreen.tap(rc.x, rc.y); await P.waitForTimeout(150);
+  eq((await T.day(YDAY)).rest, 1 - rest0, 'и кнопка сразу после свайпа нажимается');
+  await T.tap('.tab[data-id="today"]'); await P.waitForTimeout(600);
   // быстрые свайпы подряд ничего не ломают
   for (let i = 0; i < 6; i++) { await T.flick(-1, 3); await P.waitForTimeout(40); }
   await P.waitForTimeout(900);
   const dd = await T.shown();
-  ok(dd < TODAY && (await P.locator('.pg-nb').count()) === 0 && (await P.locator('#tswipe').count()) === 1, 'шесть быстрых свайпов подряд — экран цел', dd);
+  ok(dd === '2026-12-14' && (await P.locator('.pg-nb').count()) === 0 && (await P.locator('#tswipe').count()) === 1, 'шесть быстрых свайпов подряд — ровно шесть дней назад, ни один не потерялся', dd);
   await T.close();
+  }
 
-  console.log('После полуночи:');
+  if (part('night', 'После полуночи:')) {
   const night = at('2026-12-20T01:30:00');
   T = await open(PHONE, { doc: demo(0, NOW), started: true, now: night, tag: 'ночь' }); P = T.page;
   await P.waitForSelector('.sheet-wrap.on', { timeout: 2000 }).catch(() => {});
@@ -627,18 +653,33 @@ async function scenarios() {
   T = await open(PHONE, { doc: demo(0, NOW), started: true, now: at('2026-12-20T04:10:00'), tag: 'утро' }); P = T.page;
   await P.waitForTimeout(900);
   eq(await P.locator('.sheet-wrap').count(), 0, 'после 4 утра не спрашивает');
-  eq(await T.say(), 'Уже поздно. Отметим день — и спать?', 'в 4 утра зайчик зовёт спать');
+  eq(await T.say(), 'Уже поздно. Отметим день — и спать?', 'в 4 утра Мелли зовёт спать');
   await T.close();
   T = await open(PHONE, { now: night, tag: 'ночь-знакомство' }); P = T.page;
   await P.waitForTimeout(900);
   eq(await P.locator('.sheet-wrap').count(), 0, 'на приветствии ночью не спрашивает');
   await T.close();
+  }
 
-  console.log('Календарь:');
+  if (part('cal', 'Календарь:')) {
   const big = demo(400, NOW);
   T = await open(PHONE, { doc: big, tag: 'календарь' }); P = T.page;
   await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
-  const months0 = await P.locator('.cal-m').count();
+  const months = await P.evaluate(() => { const a = [...document.querySelectorAll('.cal-m')]; return [a.length, a[0].dataset.m, a[a.length - 1].dataset.m]; });
+  eq(months, [492, '2006-01', '2046-12'], 'лист календаря — сразу на 20 лет в обе стороны');
+  const filled = () => P.evaluate(() => document.querySelectorAll('.cal-m.ok').length);
+  ok(await filled() < 12, 'дни нарисованы только у месяцев возле экрана: ' + await filled());
+  // пустые месяцы — точной высоты: дорисуются дни, и ничего не сдвинется
+  const hs = await P.evaluate(async () => {
+    const res = [];
+    for (const m of ['2025-02', '2026-02', '2026-08', '2027-02', '2027-05', '2019-03']) {
+      const sec = document.querySelector('.cal-m[data-m="' + m + '"]'), was = sec.classList.contains('ok') ? 0 : sec.getBoundingClientRect().height;
+      calFillOne(sec); const h = sec.getBoundingClientRect().height;
+      res.push(was ? Math.abs(h - was) : 0);
+    }
+    return Math.max(...res);
+  });
+  ok(hs < 0.6, 'место под месяц — точно по его высоте', String(hs));
   ok(await P.evaluate(() => window.scrollY > 500), 'календарь открыт на сегодняшнем месяце, прошлое выше');
   ok(!(await P.evaluate(() => document.querySelector('.cal-back').classList.contains('on'))), 'сегодня на экране — кнопки возврата нет');
   eq(await P.evaluate(() => document.querySelectorAll('.cd.now').length), 1, 'сегодняшний день отмечен один');
@@ -649,19 +690,18 @@ async function scenarios() {
     const exp = await P.evaluate((x) => { const h = Core.halves(x); const t = document.createElement('i'); return [h.l, h.r].map((c) => { t.style.background = c; return t.style.background; }); }, d19);
     eq(col, exp, 'кружок дня: слева цвет питания, справа — спорта или отдыха');
   }
-  // лента вверх: дописывается, место не прыгает
   const headH = await P.evaluate(() => document.querySelector('.cal-head').offsetHeight);
-  const topMonth = () => P.evaluate((hh) => { for (const s of document.querySelectorAll('.cal-m')) { const r = s.getBoundingClientRect(); if (r.bottom > hh + 30) return s.dataset.m + ':' + Math.round(r.top); } return ''; }, headH);
-  for (let i = 0; i < 14; i++) { await P.mouse.wheel(0, -1400); await P.waitForTimeout(70); }
-  await P.waitForTimeout(250);
-  const m1 = await P.locator('.cal-m').count();
-  ok(m1 > months0, 'лента вверх дописывается: ' + months0 + ' → ' + m1 + ' месяцев');
-  let tm1 = await topMonth();
-  await P.evaluate(() => window.scrollTo(0, 300)); await P.waitForTimeout(60);
-  tm1 = await topMonth();
-  await P.waitForTimeout(350);
-  let tm2 = await topMonth();
-  ok(tm1.split(':')[0] === tm2.split(':')[0] && Math.abs(tm1.split(':')[1] - tm2.split(':')[1]) < 3, 'когда лента дописалась сверху, экран остался на месте', tm1 + ' → ' + tm2);
+  // прокрутка: куда сдвинули, там и стоим; пустых месяцев на экране нет
+  const vis = () => P.evaluate((hh) => [...document.querySelectorAll('.cal-m')].filter((s) => { const r = s.getBoundingClientRect(); return r.bottom > hh && r.top < innerHeight; }).every((s) => s.classList.contains('ok') && s.querySelectorAll('.cd').length > 27), headH);
+  let solid = true, still = true;
+  for (let i = 0; i < 14; i++) {
+    const y0 = await P.evaluate(() => window.scrollY);
+    await P.mouse.wheel(0, -1400); await P.waitForTimeout(110);
+    if (Math.abs(await P.evaluate(() => window.scrollY) - (y0 - 1400)) > 2) still = false;
+    if (!(await vis())) solid = false;
+  }
+  ok(solid, 'прокрутка вверх: дни у месяцев на экране нарисованы всегда');
+  ok(still, 'и лист не прыгает: сдвигается ровно на столько, на сколько прокрутили');
   ok(await P.evaluate(() => { const b = document.querySelector('.cal-back'); return b.classList.contains('on') && !b.classList.contains('up'); }), 'ушли в прошлое — появилась «К сегодняшнему дню»');
   await look(T, 'sc-cal-past');
   await T.tap('.cal-back'); await P.waitForTimeout(1300);
@@ -670,14 +710,12 @@ async function scenarios() {
   // лента вниз
   for (let i = 0; i < 14; i++) { await P.mouse.wheel(0, 1600); await P.waitForTimeout(70); }
   await P.waitForTimeout(250);
-  ok(await P.locator('.cal-m').count() > m1, 'лента вниз тоже дописывается');
+  ok(await vis(), 'прокрутка вниз: дни тоже нарисованы');
   ok(await P.evaluate(() => { const b = document.querySelector('.cal-back'); return b.classList.contains('on') && b.classList.contains('up'); }), 'ушли в будущее — кнопка возврата со стрелкой вверх');
   eq(await P.locator('.cd.fut .disc i[style]').count(), 0, 'у будущих дней кружки пустые');
   // далеко в прошлое: предел есть, ничего не ломается
-  await P.evaluate(async () => { for (let i = 0; i < 40; i++) { window.scrollTo(0, 0); await new Promise((r) => setTimeout(r, 30)); } });
-  await P.waitForTimeout(300);
-  const far = await P.evaluate(() => ({ n: document.querySelectorAll('.cal-m').length, first: document.querySelector('.cal-m').dataset.m }));
-  ok(far.first <= '2006-12' && far.n <= 500, 'лента не длиннее 20 лет назад: первый месяц ' + far.first + ', всего ' + far.n);
+  await P.evaluate(() => window.scrollTo(0, 0)); await P.waitForTimeout(300);
+  ok(await P.evaluate(() => document.querySelector('.cal-m[data-m="2006-01"]').classList.contains('ok')) && await vis(), 'прыжок в самое начало — январь 2006 на месте');
   await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(1500);
   ok(await P.evaluate(() => { const c = document.querySelector('.cd.now').getBoundingClientRect(); return c.top > 0 && c.bottom < window.innerHeight; }), 'вкладка «Календарь» из далёкого прошлого возвращает к сегодня');
   // касание дня
@@ -705,6 +743,11 @@ async function scenarios() {
   await T.tap('[data-a="cal-mode"][data-id="y"]'); await P.waitForTimeout(450);
   ok(await P.locator('.cal-y').count() >= 2 && await P.evaluate(() => { const c = document.querySelector('.ym.cur').getBoundingClientRect(); return c.top > 0 && c.bottom <= window.innerHeight; }), 'вид «Год»: текущий месяц на экране');
   ok(await P.locator('.md.hit').count() > 0, 'фактор подсвечен и в виде «Год»');
+  ok(await P.evaluate(() => [...document.querySelectorAll('.cal-y.ok .md')].every((m) => /gradient/.test(getComputedStyle(m).backgroundImage))), 'в виде «Год» видны и дни без оценок');
+  if (d19) {
+    const yc = await P.evaluate((n) => { const m = [...document.querySelectorAll('.ym[data-m="2026-12"] .md')][n]; return [m.style.getPropertyValue('--dl'), m.style.getPropertyValue('--dr')]; }, 18);
+    eq(yc, await P.evaluate((x) => { const h = Core.halves(x); return [h.l || '', h.r || '']; }, d19), 'в виде «Год» половинки дня — тех же цветов');
+  }
   await T.tap('.cal-tools .x'); await P.waitForTimeout(350);
   eq(await P.locator('.cal.hl').count(), 0, 'крестик у фактора показывает все дни');
   await T.tap('.ym[data-m="2026-03"]'); await P.waitForTimeout(450);
@@ -713,8 +756,9 @@ async function scenarios() {
   await P.reload(); await P.waitForTimeout(350);
   ok(await P.locator('.cal-y').count() > 0, 'приложение помнит вкладку и вид календаря');
   await T.close();
+  }
 
-  console.log('Настройки, факторы и группы:');
+  if (part('set', 'Настройки, факторы и группы:')) {
   T = await open(PHONE, { doc: demo(40, NOW), tag: 'настройки' }); P = T.page;
   await T.tap('.tab[data-id="set"]');
   ok((await T.text('.ver')) === 'Balance · версия 1', 'в настройках — «версия 1»');
@@ -722,11 +766,11 @@ async function scenarios() {
   await T.tap('[data-a="pet-name"]'); await P.waitForTimeout(350);
   await P.fill('.sheet [data-f="name"]', 'Пушинка');
   await P.keyboard.press('Enter'); await P.waitForTimeout(400);
-  eq(await T.text('.pet-t b'), 'Пушинка', 'имя зайчика меняется (Enter в поле)');
+  eq(await T.text('.pet-t b'), 'Пушинка', 'имя Мелли меняется (Enter в поле)');
   await T.tap('[data-a="pet-name"]'); await P.waitForTimeout(350);
   await P.fill('.sheet [data-f="name"]', '   ');
   await T.tap('.sheet [data-a="pet-save"]'); await P.waitForTimeout(400);
-  eq(await T.text('.pet-t b'), 'Луня', 'пустое имя — снова «Луня»');
+  eq(await T.text('.pet-t b'), 'Мелли', 'пустое имя — снова «Мелли»');
   // поздравления выключаются
   await T.tap('.sw'); await P.waitForTimeout(100);
   eq((await T.doc()).set.cheer, 0, 'поздравления выключены');
@@ -783,8 +827,9 @@ async function scenarios() {
   await T.tap('.tab[data-id="today"]');
   eq(await P.locator('#tswipe .chip[data-id="fStress01"]').count(), 0, 'убранного фактора на «Сегодня» нет');
   await T.close();
+  }
 
-  console.log('Копия в файл и обратно:');
+  if (part('copy', 'Копия в файл и обратно:')) {
   T = await open([1470, 956], { doc: demo(30, NOW), mouse: true, tag: 'копия' }); P = T.page;
   await T.tap('.tab[data-id="set"]');
   const [dl] = await Promise.all([P.waitForEvent('download', { timeout: 5000 }), T.tap('[data-a="save"]')]);
@@ -829,14 +874,15 @@ async function scenarios() {
   await T.rate('food', 7);
   ok(await P.evaluate(() => { const b = JSON.parse(localStorage.getItem('bal:baks') || '[]'); return b.length === 1 && !!localStorage.getItem('bal:bak:' + b[0]); }), 'перед первой правкой за день прежние записи откладываются на устройстве');
   await T.close();
+  }
 
-  console.log('Круглые серии и тон:');
+  if (part('streak', 'Круглые серии и тон:')) {
   const six = demo(6, NOW, { solid: true, flat: 6 });
   T = await open(PHONE, { doc: six, tag: 'серия' }); P = T.page;
   await T.rate('food', 3); await P.waitForTimeout(1500);
   ok(!(await P.locator('.mile').count()), 'после низкой оценки «Ура!» не выскакивает');
   ok(inSet(await T.say(), 'foodLo'), 'после низкой оценки — поддержка', await T.say());
-  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .bunny').classList.contains('love')), 'зайчик сочувствует');
+  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .zef').dataset.m === 'love'), 'Мелли сочувствует');
   await look(T, 'sc-support', { wait: 100 });
   const lo = await T.say();
   await P.waitForTimeout(800);
@@ -869,8 +915,9 @@ async function scenarios() {
   await P.waitForSelector('.mile.on', { timeout: 2500 }).catch(() => {});
   ok((await T.text('.mile h2').catch(() => '')).includes('3 тренировки подряд'), 'три тренировки с днями отдыха между ними — серия', await P.textContent('.mile h2').catch(() => 'нет окна'));
   await T.close();
+  }
 
-  console.log('«Уменьшение движения»:');
+  if (part('reduced', '«Уменьшение движения»:')) {
   T = await open(PHONE, { doc: demo(20, NOW), reduced: true, tag: 'без движения' }); P = T.page;
   await T.rate('food', 9); await P.waitForTimeout(300);
   ok((await T.day(TODAY)).food === 9 && inSet(await T.say(), 'foodHi'), 'оценка и фраза работают');
@@ -878,15 +925,16 @@ async function scenarios() {
   await P.waitForTimeout(500);
   if (await P.locator('.mile').count()) { await T.tap('.mile .btn[data-a="mile-ok"]'); await P.waitForTimeout(100); }
   eq(await P.locator('.mile').count(), 0, 'окно серии закрывается сразу, без анимации');
-  ok(await P.evaluate(() => getComputedStyle(document.querySelector('#tswipe .pet .bunny .b-body, #tswipe .pet .bunny g, #tswipe .pet .bunny')).animationName === 'none' || document.getAnimations().filter((a) => a.playState === 'running' && a.effect && a.effect.getTiming().iterations === Infinity).length === 0), 'бесконечных анимаций нет');
+  ok(await P.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect && a.effect.getTiming().iterations === Infinity).length === 0), 'бесконечных анимаций нет');
   await T.flick(-1); await P.waitForTimeout(200);
   ok((await T.shown()) === YDAY && (await P.locator('.pg-nb').count()) === 0, 'день листается сразу');
   await P.waitForTimeout(400);
   await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(200);
   ok(await P.locator('.cd.now').count() === 1, 'календарь открывается');
   await T.close();
+  }
 
-  console.log('Компьютер: клавиатура и мышь:');
+  if (part('desk', 'Компьютер: клавиатура и мышь:')) {
   T = await open([1470, 956], { doc: demo(20, NOW), mouse: true, tag: 'компьютер' }); P = T.page;
   ok(await P.isVisible('.arrows .top-btn'), 'на компьютере есть стрелки дней');
   ok(await P.evaluate(() => { const a = document.querySelectorAll('#tswipe .t-col'); return a.length === 2 && a[1].getBoundingClientRect().left > a[0].getBoundingClientRect().right - 2 && Math.abs(a[0].getBoundingClientRect().top - a[1].getBoundingClientRect().top) < 4; }), '«Сегодня» — в две колонки');
@@ -915,21 +963,27 @@ async function scenarios() {
   ok(await P.evaluate(() => { const m = [...document.querySelectorAll('.cal-m')].filter((s) => { const r = s.getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0; }); return m.length >= 2 && new Set(m.map((s) => Math.round(s.getBoundingClientRect().left))).size === 2; }), 'календарь на широком экране — месяцы в две колонки');
   ok(await P.evaluate(() => { const c = document.querySelector('.cal-m[data-m="2026-12"]').getBoundingClientRect(), p = document.querySelector('.cal-m[data-m="2026-11"]').getBoundingClientRect(); return Math.abs(c.top - p.top) < 3 && p.left < c.left; }), 'ноябрь и декабрь стоят рядом');
   await T.close();
+  }
 
-  console.log('Поворот экрана:');
+  if (part('rotate', 'Поворот экрана:')) {
   T = await open([744, 1133], { doc: demo(60, NOW), tag: 'поворот' }); P = T.page;
   await T.rate('food', 8); await P.waitForTimeout(200);
   await P.setViewportSize({ width: 1133, height: 744 }); await P.waitForTimeout(350);
-  let bad = await P.evaluate(layoutProbe, {});
+  bad = await P.evaluate(layoutProbe, {});
   ok(!bad.length && (await T.day(TODAY)).food === 8, 'iPad повернули на «Сегодня» — экран перестроился', bad.join('; '));
   await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
   await P.setViewportSize({ width: 744, height: 1133 }); await P.waitForTimeout(350);
   bad = await P.evaluate(layoutProbe, {});
   ok(!bad.length, 'iPad повернули в календаре — экран перестроился', bad.join('; '));
+  ok(await P.evaluate(() => { const c = document.querySelector('.cd.now').getBoundingClientRect(), hd = document.querySelector('.cal-head').getBoundingClientRect(); return c.top > hd.bottom - 2 && c.bottom < innerHeight; }), 'и остался на том же месяце: сегодняшний день на экране');
+  await P.evaluate(() => { document.querySelector('.cal-m[data-m="2025-04"]').scrollIntoView(); window.scrollBy(0, -150); }); await P.waitForTimeout(250);
+  await P.setViewportSize({ width: 1133, height: 744 }); await P.waitForTimeout(400);
+  ok(await P.evaluate(() => { const r = document.querySelector('.cal-m[data-m="2025-04"]').getBoundingClientRect(); return r.top < innerHeight * 0.8 && r.bottom > 100; }), 'поворот на прошлогоднем апреле — апрель и остаётся', await P.evaluate(() => VIEW.month));
   await T.shot('sc-rotate-cal');
   await T.close();
+  }
 
-  console.log('Смена дня:');
+  if (part('midnight', 'Смена дня:')) {
   T = await open(PHONE, { doc: demo(5, NOW), now: at('2026-12-20T23:59:30'), tag: 'полночь' }); P = T.page;
   eq(await T.text('.eyebrow'), 'Воскресенье · 20 декабря', 'до полуночи — 20 декабря');
   await P.evaluate((t) => { window.__now = t; document.dispatchEvent(new Event('visibilitychange')); }, at('2026-12-21T08:00:00'));
@@ -937,8 +991,9 @@ async function scenarios() {
   eq(await T.text('.eyebrow'), 'Понедельник · 21 декабря', 'вернулись в приложение на следующий день — экран уже про новый день');
   eq(await T.shown(), '2026-12-21', 'и открыт новый день');
   await T.close();
+  }
 
-  console.log('Много записей (4 года):');
+  if (part('many', 'Много записей (4 года):')) {
   T = await open(PHONE, { doc: demo(1500, NOW), tag: 'скорость' }); P = T.page;
   const perf = await P.evaluate(async () => {
     const t = (fn) => { const a = performance.now(); fn(); return Math.round(performance.now() - a); };
@@ -957,75 +1012,108 @@ async function scenarios() {
     return r;
   });
   console.log('    ' + JSON.stringify(perf));
-  ok(perf.today < 60 && perf.cal < 250 && perf.year < 400 && perf.fx < 400 && perf.rate < 40, 'экраны рисуются быстро и с записями за 4 года', JSON.stringify(perf));
+  ok(perf.today < 60 && perf.cal < 120 && perf.year < 120 && perf.fx < 120 && perf.rate < 40, 'экраны рисуются быстро и с записями за 4 года', JSON.stringify(perf));
   ok(perf.size < 400, 'записи за 4 года занимают ' + perf.size + ' КБ из 5000');
   await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
   eq(await P.evaluate(() => document.querySelector('.cal-m').dataset.m <= '2022-11'), true, 'календарь показывает все годы с записями');
   await T.close();
+  }
 }
 
 // ======================================================================================================
 async function updates() {
-  console.log('Самообновление:');
-  put('2026-01-01·aaaaaaaa', 1);
-  let T = await open(PHONE, { doc: demo(10, NOW), tag: 'обновление' }), P = T.page;
-  await P.waitForTimeout(2200); // первая проверка через 1,5 с
-  const daysBefore = Object.keys((await T.doc()).days).length;
-  ok(await P.evaluate(() => window.__upd.on && window.__upd.found === null), 'та же сборка — ничего не происходит');
-  // касаний давно не было
-  await P.evaluate(() => { TOUCHED = 0; });
-  put('2026-01-02·bbbbbbbb', 2);
+  console.log('Обновление в фоне:');
+  const vis = (P, v) => P.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, v).catch(() => {});
+  const build = (P) => P.evaluate(() => window.__upd && window.__upd.build).catch(() => '');
+  const got = (P, b) => P.waitForFunction((b) => window.__upd && window.__upd.found === b, b, { timeout: 8000 }).then(() => true, () => false);
+  const got2 = (P, b) => P.waitForFunction((b) => window.__upd && window.__upd.build === b, b, { timeout: 8000 }).then(() => true, () => false);
+  const caches = (P) => P.evaluate(async () => (await window.caches.keys()).filter((k) => k.startsWith('bal-')).sort());
+  const quiet = (P) => P.evaluate(() => !document.querySelector('#toast.on') && !document.querySelector('#updbar') && !document.querySelector('.sheet-wrap'));
+  const V = (n) => '2026-01-0' + n + '·' + String.fromCharCode(96 + n).repeat(8);
+  put(V(1), 1);
+  let T = await open(PHONE, { doc: demo(10, NOW), sw: true, tag: 'обновление' }), P = T.page;
+  await P.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 8000 }).catch(() => {});
+  await P.waitForTimeout(300);
+  eq(await P.evaluate(() => [window.__upd.on, window.__upd.found]), [true, ''], 'та же версия — ничего не происходит');
+  eq(await caches(P), ['bal-' + V(1)], 'на устройстве — копия этой версии');
+
+  // вышла версия 2, приложением пользуются: скачалась молча, под пальцами ничего не меняется
+  await T.tap('#week .wd', 4); await P.waitForTimeout(600);
+  await P.evaluate(() => window.scrollTo(0, 240)); await P.waitForTimeout(150);
+  await P.evaluate(() => { window.__same = 1; });
+  put(V(2), 2);
   await P.evaluate(() => window.__upd.check());
-  await P.waitForFunction(() => window.__upd && window.__upd.build === '2026-01-02·bbbbbbbb', null, { timeout: 6000 }).catch(() => {});
-  eq(await P.evaluate(() => window.__upd.build), '2026-01-02·bbbbbbbb', 'новая сборка, человек свободен — обновилось само');
-  ok(!/[?&]v=/.test(P.url()), 'адрес после обновления чистый');
-  await P.waitForTimeout(700);
-  eq(await T.text('#toast'), 'Обновлено до версии 2', 'после обновления — «Обновлено до версии 2»');
-  await T.shot('sc-updated');
-  // человек занят: открыто окно
+  ok(await got(P, V(2)), 'новая версия скачалась в фоне');
+  await P.waitForTimeout(500);
+  ok(await P.evaluate(() => window.__same === 1) && await quiet(P), 'пока приложением пользуются: ни перезагрузки, ни сообщений');
+  await T.rate('food', 8);
+  // свернули — включилась; вернулись — всё на том же месте
+  await P.evaluate(() => window.scrollTo(0, 240));
+  await vis(P, 'hidden');
+  ok(await got2(P, V(2)), 'приложение свернули — новая версия включилась');
+  await P.waitForTimeout(400);
+  eq([await T.shown(), await P.evaluate(() => Math.round(scrollY))], ['2026-12-18', 240], 'тот же день и то же место на экране');
+  ok(!/[?&]v=/.test(P.url()) && await quiet(P), 'адрес чистый, сообщений нет');
+  eq((await T.day('2026-12-18')).food, 8, 'оценка на месте');
+  eq(await caches(P), ['bal-' + V(2)], 'прежняя копия убрана');
   await T.tap('.tab[data-id="set"]');
+  ok((await T.text('.ver')) === 'Balance · версия 2', 'в настройках — «версия 2»');
+
+  // открыто окно или пишут — не включаем, даже если свернули
+  put(V(3), 3);
   await T.tap('[data-a="how"]'); await P.waitForTimeout(400);
-  put('2026-01-03·cccccccc', 3);
-  await P.evaluate(() => window.__upd.check());
-  await P.waitForTimeout(700);
-  eq(await P.evaluate(() => window.__upd.build), '2026-01-02·bbbbbbbb', 'открыто окно — не перезагрузилось');
-  ok(await P.isVisible('#updbar') && (await T.text('#updbar')).includes('Вышла версия 3'), 'показана плашка «Вышла версия 3»');
+  await P.evaluate(() => window.__upd.check()); await got(P, V(3));
+  await vis(P, 'hidden'); await P.waitForTimeout(500); await vis(P, 'visible');
+  eq(await build(P), V(2), 'открыто окно — версия не меняется');
   await P.evaluate(() => closeSheet()); await P.waitForTimeout(400);
-  const bad = await P.evaluate(layoutProbe, {});
-  ok(!bad.length, 'вид плашки обновления', bad.join('; '));
-  ok(await P.evaluate(() => { const u = document.querySelector('#updbar').getBoundingClientRect(), t = document.querySelector('#tabs').getBoundingClientRect(); return u.bottom <= t.top + 1 || u.top >= t.bottom - 1; }), 'плашка не закрывает меню');
-  await T.shot('sc-updbar');
-  // заметка в работе переживает обновление
   await T.tap('.tab[data-id="today"]');
-  await P.fill('#note', 'пишу заметку');
-  await P.click('#updbar [data-upd="go"]');
-  await P.waitForFunction(() => window.__upd && window.__upd.build === '2026-01-03·cccccccc', null, { timeout: 6000 }).catch(() => {});
-  eq(await P.evaluate(() => window.__upd.build), '2026-01-03·cccccccc', 'кнопка «Обновить» — обновилось');
-  eq(await P.inputValue('#note'), 'пишу заметку', 'заметка, набранная перед обновлением, сохранилась');
-  ok(Object.keys((await T.doc()).days).length >= daysBefore, 'записи на месте');
-  // только что касались экрана — тоже «занята»
-  await T.tap('#tswipe .pet');
-  put('2026-01-04·dddddddd', 4);
+  await T.tap('#note'); await P.keyboard.type('пишу заметку');
+  await vis(P, 'hidden'); await P.waitForTimeout(500);
+  eq(await build(P), V(2), 'пишет заметку — тоже');
+  await P.evaluate(() => document.activeElement.blur()); await vis(P, 'visible');
+  if (await build(P) === V(2)) await vis(P, 'hidden');
+  ok(await got2(P, V(3)), 'дописала — включилась');
+  await P.waitForTimeout(300);
+  eq((await T.day(TODAY)).note, 'пишу заметку', 'заметка на месте');
+  await vis(P, 'visible');
+
+  // сразу после выкладки: sw.js уже новый, а страницу сервер отдаёт прежнюю
+  putSw(V(4)); // index.html ещё третьей версии
+  await P.evaluate(() => window.__upd.check()); await P.waitForTimeout(1500);
+  eq([await P.evaluate(() => window.__upd.found), await caches(P)], ['', ['bal-' + V(3)]], 'файлы из разных версий — не принимаются, работает прежняя');
+  put(V(4), 4);
   await P.evaluate(() => window.__upd.check());
-  await P.waitForTimeout(700);
-  ok(await P.isVisible('#updbar'), 'только что касалась экрана — плашка, а не перезагрузка');
-  await P.click('#updbar [data-upd="x"]');
-  eq(await P.locator('#updbar').count(), 0, 'плашку можно закрыть');
+  ok(await got(P, V(4)), 'сервер обновился целиком — скачалась');
+  // не сворачивали, а закрыли: включится при следующем запуске
+  await P.reload(); await P.waitForTimeout(400);
+  eq(await build(P), V(4), 'открыли заново — сразу новая версия');
+
+  // метка в файле не та (не должно случиться) — по кругу не перезагружается
+  await P.evaluate(() => { sessionStorage.setItem('bal:upd', JSON.stringify({ to: 'x', at: Date.now() })); updNew = 'x'; window.__same = 2; });
+  await vis(P, 'hidden'); await P.waitForTimeout(400);
+  ok(await P.evaluate(() => window.__same === 2), 'только что пробовали эту версию — второй раз подряд не перезагружается');
+  await P.evaluate(() => { updNew = ''; }); await vis(P, 'visible');
+
+  // запуск — с устройства, сервер страницу даже не отдаёт
+  const h0 = hits.filter((u) => /^\/(\?|$)/.test(u)).length;
+  await P.reload(); await P.waitForTimeout(500);
+  eq(hits.filter((u) => /^\/(\?|$)/.test(u)).length, h0, 'страница открывается с устройства, без ожидания сети');
+  // приложение версии 6 ищет обновление так: ?upd= — должно доходить до сайта
+  eq(await P.evaluate(async (b) => (await (await fetch('./?upd=1')).text()).includes(b), V(4)) && hits.some((u) => /\?upd=1/.test(u)), true, 'проверка из прежних версий (?upd=) идёт на сайт, а не в копию');
   await T.close();
 
   console.log('Без интернета:');
-  put('2026-01-05·eeeeeeee', 5);
+  put(V(5), 5);
   T = await open(PHONE, { doc: demo(10, NOW), sw: true, tag: 'офлайн' }); P = T.page;
-  await P.evaluate(() => navigator.serviceWorker.ready);
-  await P.waitForFunction(async () => { const c = await caches.open('bal-v1'); return (await c.keys()).length >= 6; }, null, { timeout: 8000 }).catch(() => {});
-  await P.reload(); await P.waitForTimeout(600);
+  await P.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 8000 }).catch(() => {});
   await T.ctx.setOffline(true);
   await P.reload().catch(() => {});
-  await P.waitForTimeout(800);
+  await P.waitForTimeout(600);
   ok(await P.isVisible('#rate-food').catch(() => false), 'без интернета приложение открывается');
   await T.rate('food', 8);
   eq((await T.day(TODAY)).food, 8, 'и оценки сохраняются');
   ok(await P.evaluate(async () => { const r = await fetch('icon-192.png'); return r.ok; }).catch(() => false), 'значки — из сохранённой копии');
+  await P.evaluate(() => window.__upd.check());
   await T.ctx.setOffline(false);
   await T.close();
   // хранилище недоступно (частный режим старых браузеров): приложение всё равно открывается
@@ -1048,8 +1136,7 @@ function splashProbe() {
   for (const el of [...sp.querySelectorAll('.sp-stage *, .sp-foot *, .sp-hint')]) {
     const r = R(el);
     if (!r.width || !r.height || el.closest('.sp-touch') || el.matches('.sp-touch')) continue;
-    if (getComputedStyle(el).opacity === '0' && el.closest('.bunny')) continue; // запасные лица зайчика
-    if (el.matches('.l3d-box img')) continue; // сетка кадров 3D-Луни: видно только окно .l3d-box
+    if (el.closest('.sp-ice')) continue; // лёд Мелли — во всю ширину экрана; она сама проверяется ниже
     if (r.left < -0.5 || r.top < -0.5 || r.right > W + 0.5 || r.bottom > H + 0.5) bad.push('за краем: ' + name(el));
   }
   // 2. текст не мельче 12 px и не обрезан, название и подпись — в одну строку
@@ -1078,12 +1165,14 @@ function splashProbe() {
   if (hint.bottom > H - 8) bad.push('«Коснитесь» прижато к краю');
   if (ttl.width > W - 24) bad.push('название шире экрана');
   // 5. предметы сцены не наезжают друг на друга
-  const body = (el) => { // у зайчика — тело и уши, без искр и сердечек вокруг
-    if (!el.matches('.sp-bun')) return R(el);
-    const a = R(el.querySelector('.b-body')), e1 = R(el.querySelector('.b-earL')), e2 = R(el.querySelector('.b-earR'));
-    return { left: Math.min(a.left, e1.left, e2.left), right: Math.max(a.right, e1.right, e2.right), top: Math.min(a.top, e1.top, e2.top), bottom: a.bottom };
+  const body = (el) => { // у Мелли — она сама без полей рамки (руки в стороны, конёк касается карточки)
+    const r = R(el);
+    if (!el.matches('.sp-mel')) return r;
+    const m = { left: r.left + r.width * 0.2, right: r.right - r.width * 0.2, top: r.top + r.height * 0.02, bottom: r.bottom - r.height * 0.14 };
+    if (m.left < 0 || m.right > W || m.top < 0 || m.bottom > H) bad.push('Мелли за краем');
+    return m;
   };
-  const things = [...stage.querySelectorAll('.sp-chip, .sp-day, .sp-bun, .sp-say, .sp-card, .sp-wd, .sp-gem, .sp-moon')];
+  const things = [...stage.querySelectorAll('.sp-chip, .sp-day, .sp-mel, .sp-say, .sp-card, .sp-wd, .sp-gem, .sp-moon')];
   for (let i = 0; i < things.length; i++) for (let j = i + 1; j < things.length; j++) {
     const a = body(things[i]), b = body(things[j]);
     const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
@@ -1117,13 +1206,9 @@ function splashProbe() {
   });
   return { bad: [...new Set(bad)].slice(0, 10), u, scene: +sp.dataset.scene, land };
 }
-async function splash() {
-  console.log('Заставка:');
-  const pnow = (P) => P.evaluate(() => performance.now());
-  const until = async (P, ms) => { const t = await pnow(P); if (t < ms) await P.waitForTimeout(ms - t); };
-  const on = (P) => P.evaluate(() => !!document.querySelector('#splash:not(.out)') && window.__splash.on);
-  const NAMES = ['Две половинки', 'Шкала', 'Неделя', 'День отдыха', 'Что влияло', 'Один день не решает'];
-
+const SCENES = ['Две половинки', 'Шкала', 'Неделя', 'День отдыха', 'Что влияло', 'Один день не решает'];
+async function splashView() {
+  console.log('Заставка на всех экранах:');
   // --- последний кадр каждой сцены на каждом экране ---
   for (const [sz, w, h, mouse] of SIZES) {
     for (let n = 1; n <= 6; n++) {
@@ -1131,7 +1216,7 @@ async function splash() {
       await T.page.evaluate(() => { window.__splash.seek(9600); document.querySelector('#splash').classList.add('can'); });
       await T.page.waitForTimeout(750);
       const r = await T.page.evaluate(splashProbe);
-      ok(r.scene === n && !r.bad.length, 'заставка ' + sz + ', сцена ' + n + ' «' + NAMES[n - 1] + '»: всё на экране, по центру, ничего не наезжает', r.bad.join('; '));
+      ok(r.scene === n && !r.bad.length, 'заставка ' + sz + ', сцена ' + n + ' «' + SCENES[n - 1] + '»: всё на экране, по центру, ничего не наезжает', r.bad.join('; '));
       await T.shot('splash-' + sz + '-' + n);
       await T.close();
     }
@@ -1147,7 +1232,12 @@ async function splash() {
       await T.close();
     }
   }
-
+}
+async function splash() {
+  console.log('Заставка по времени:');
+  const pnow = (P) => P.evaluate(() => performance.now());
+  const until = async (P, ms) => { const t = await pnow(P); if (t < ms) await P.waitForTimeout(ms - t); };
+  const on = (P) => P.evaluate(() => !!document.querySelector('#splash:not(.out)') && window.__splash.on);
   // --- сцена строится по шагам; анимируются только transform и opacity (у стрелок — ещё штрих) ---
   for (let n = 1; n <= 6; n++) {
     const T = await open([393, 852], { doc: demo(10, NOW), splash: true, url: URL0 + '?scene=' + n, tag: 'заставка шаги' }), P = T.page;
@@ -1221,9 +1311,9 @@ async function splash() {
     const r = await P.evaluate(splashProbe);
     const rm = await P.evaluate(() => {
       const sp = document.querySelector('#splash');
-      return { still: sp.classList.contains('still'), run: sp.getAnimations({ subtree: true }).length, mood: sp.querySelector('.bunny').getAttribute('class'), hint: getComputedStyle(sp.querySelector('.sp-hint')).opacity, bar: getComputedStyle(sp.querySelector('.sp-bar i')).transform };
+      return { still: sp.classList.contains('still'), run: sp.getAnimations({ subtree: true }).length, pic: !!sp.querySelector('.sp-ice.fb .zef-i'), mood: sp.querySelector('.zef').dataset.m, hint: getComputedStyle(sp.querySelector('.sp-hint')).opacity, bar: getComputedStyle(sp.querySelector('.sp-bar i')).transform };
     });
-    ok(rm.still && rm.run === 0 && !r.bad.filter((b) => !/Коснитесь/.test(b)).length && /still/.test(rm.mood) && new RegExp(n === 3 ? 'happy' : 'sleep').test(rm.mood) && rm.hint === '0',
+    ok(rm.still && rm.run === 0 && !r.bad.filter((b) => !/Коснитесь/.test(b)).length && rm.pic && rm.mood === (n === 3 ? 'joy' : 'sleep') && rm.hint === '0',
       '«уменьшение движения», сцена ' + n + ': сразу последний кадр, без анимаций', JSON.stringify(rm) + ' ' + r.bad.join('; '));
     await T.shot('splash-reduced-' + n);
     if (n === 3) {
@@ -1533,121 +1623,164 @@ async function cloud() {
 }
 
 // ======================================================================================================
-// 3D-Луня (версия 4): сетка кадров WebP в приветствии (машет лапкой) и в окне круглой серии (прыгает)
-async function luna3d() {
-  console.log('3D-Луня:');
-  let T = await open(PHONE, { started: false, dpr: 2, tag: '3D приветствие' }), P = T.page;
-  // таблица L3D совпадает с файлами: сетка c × r кадров w × h, в деле n кадров
-  const files = await P.evaluate(() => Promise.all(Object.keys(L3D).map((k) => l3dLoad(k).then(() => {
-    const im = new Image(); im.src = L3D[k].src;
-    return im.decode().then(() => ({ k, nw: im.naturalWidth, nh: im.naturalHeight, a: L3D[k] }));
-  }))));
-  for (const f of files) {
-    eq([f.nw, f.nh], [f.a.c * f.a.w, f.a.r * f.a.h], 'кадры «' + f.k + '»: размер файла совпадает с сеткой в L3D');
-    ok(f.a.n > (f.a.r - 1) * f.a.c && f.a.n <= f.a.c * f.a.r, 'кадры «' + f.k + '»: число кадров помещается в сетку', JSON.stringify(f.a));
-  }
-  for (const f of ['luna-jump.webp', 'luna-wave.webp', 'luna-hop.webp', 'luna-sleep.webp', 'luna-hug.webp']) ok(fs.statSync(path.join(ROOT, f)).size < 400 * 1024, f + ': меньше 400 КБ (заставка грузит один такой файл)');
-  // приветствие: 3D-Луня видна вместо плоской и машет один раз
-  await P.waitForSelector('.intro .l3d.on', { timeout: 3000 }).catch(() => {});
-  ok(await P.isVisible('.intro .l3d.on .l3d-box'), 'приветствие: видна 3D-Луня');
-  await P.waitForTimeout(700);
-  const run = () => P.evaluate(() => document.querySelector('.intro .l3d img').getAnimations().length);
-  eq(await run(), 1, 'приветствие: Луня машет лапкой');
-  await look(T, 'l3d-intro', { wait: 0 });
-  // шаг ленты — ровно один кадр: на любой секунде видно окно ровно в один кадр сетки
-  const frames = await P.evaluate(() => {
-    const el = document.querySelector('.intro .l3d'), a = L3D.wave, box = el.querySelector('.l3d-box').getBoundingClientRect();
-    const im = el.querySelector('img');
-    l3dPlay(el, 1);
-    const ai = im.getAnimations()[0];
-    ai.pause();
-    const got = [];
-    for (const k of [0, 1, a.c - 1, a.c, a.c + 2, a.n - 1]) {
-      const t = (k + 0.5) * 1000 / L3D_FPS;
-      ai.currentTime = t;
-      const bi = im.getBoundingClientRect();
-      got.push([Math.round((box.left - bi.left) / box.width * 1000) / 1000, Math.round((box.top - bi.top) / box.height * 1000) / 1000]);
-    }
-    ai.play();
-    return { got, want: [0, 1, a.c - 1, a.c, a.c + 2, a.n - 1].map((k) => [k % a.c, Math.floor(k / a.c)]) };
-  });
-  eq(frames.got, frames.want, 'лента кадров шагает ровно на кадр: столбец и строка сетки по времени');
-  await P.waitForTimeout(2600);
-  eq(await run(), 0, 'помахала один раз и встала на первый кадр');
-  await P.tap('.intro-pet');
-  await P.waitForTimeout(150);
-  eq(await run(), 1, 'касание Луни — машет ещё раз');
+// Мелли в 3D: WebGL настоящий (SwiftShader) — живая везде, где должна, все движения, палец, окна, заставка, запасная картинка.
+async function zef() {
+  console.log('Мелли в 3D:');
+  const S = (P) => P.evaluate(() => Object.assign(Zef.stats(), { live: Zef.live, act: Zef.act, mood: Zef.moodName }));
+  const live = (P) => P.waitForFunction(() => Zef.live, null, { timeout: 8000 }).then(() => true, () => false);
+  const home = (P, sel) => P.evaluate((s) => { const c = document.querySelector('.zef-cv'); return !!c && !!c.closest(s) && getComputedStyle(c.closest('[data-zefbox]').querySelector('.zef-i')).opacity === '0'; }, sel);
+  const free = (P) => P.waitForFunction(() => !Zef.act, null, { timeout: 9000 }).catch(() => {});
+
+  // приветствие: приезжает и машет; касание — ещё
+  let T = await open(PHONE, { started: false, gl: true, dpr: 2, tag: '3D приветствие' }), P = T.page;
+  ok(await live(P), 'приветствие: Мелли живая', await P.evaluate(() => String(Zef.err)));
+  ok(await home(P, '.intro'), 'она на приветствии, картинка под ней убрана');
+  ok(['enter', 'wave'].includes((await S(P)).act), 'приезжает и машет', (await S(P)).act);
+  await P.waitForTimeout(2300);
+  await look(T, 'zef-intro', { wait: 0 });
+  await P.waitForTimeout(2500); await free(P);
+  await P.tap('.intro-pet'); await P.waitForTimeout(120);
+  ok(['wave', 'spin'].includes((await S(P)).act), 'касание — снова машет или кружится', (await S(P)).act);
   await T.tap('[data-a="start"]');
-  ok(await P.isVisible('#rate-food'), 'после «Начать» — «Сегодня», как раньше');
-  // окно круглой серии: прыгает, пока окно открыто, с паузами
-  await P.evaluate(() => { Cheer.mileShow({ kind: 'log', n: 30 }); });
-  await P.waitForSelector('.mile .l3d.on', { timeout: 3000 }).catch(() => {});
-  ok(await P.isVisible('.mile .l3d.on .l3d-box'), 'окно серии: видна 3D-Луня');
-  await P.waitForTimeout(600);
-  const mrun = () => P.evaluate(() => { const el = document.querySelector('.mile .l3d'); return el ? el.querySelector('img').getAnimations().length : -1; });
-  eq(await mrun(), 1, 'окно серии: Луня прыгает');
-  await look(T, 'l3d-mile', { wait: 0 });
-  const per = await P.evaluate(() => (L3D.jump.n * 1000 / L3D_FPS + L3D.jump.pause));
-  await P.waitForTimeout(per + 200);
-  eq(await mrun(), 1, 'прыгает снова (повтор после паузы)');
-  ok(await P.evaluate(() => { const m = document.querySelector('.mile-pet').getBoundingClientRect(), b = document.querySelector('.mile .l3d-box').getBoundingClientRect(), c = document.querySelector('.mile-card').getBoundingClientRect(); return b.left >= c.left && b.right <= c.right && b.top >= c.top - 1 && Math.abs(b.bottom - m.bottom) < 2; }), 'окно серии: 3D-Луня внутри карточки, ноги на месте плоской');
-  await P.evaluate(() => Cheer.closeMile());
-  await P.waitForTimeout(400);
-  eq(await P.evaluate(() => document.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.closest && !a.effect.target.isConnected).length), 0, 'окно закрылось — кадры остановлены');
+  ok(await live(P) && await home(P, '#tswipe .scene'), '«Начать» — она уже на льду «Сегодня»');
   await T.close();
 
-  // заставка: в сценах «Неделя», «День отдыха», «Один день не решает» — 3D-Луня, кадр по расписанию сцены
-  const frameAt = (P, ms) => P.evaluate((ms) => {
-    window.__splash.seek(ms);
-    const el = document.querySelector('.sp-bun .l3d'), a = L3D[el.dataset.l3d];
-    const b = el.querySelector('.l3d-box').getBoundingClientRect(), i = el.querySelector('img').getBoundingClientRect();
-    return Math.round((b.top - i.top) / b.height) * a.c + Math.round((b.left - i.left) / b.width);
-  }, ms);
-  for (const [n, kind, want] of [
-    [3, 'hop', (a) => [[1000, 0], [2300 + 2500 / 24 + 5, a.blink[0] + 2], [4000, a.blink[1]], [4700 + 10, a.act], [9600, a.n - 1]]],
-    [4, 'sleep', (a) => [[200, 0], [2500 + 10, a.act], [9600, a.n - 1]]],
-    [6, 'hug', (a) => [[1000, 0], [1900 + 2500 / 24 + 5, a.blink[0] + 2], [3000, a.blink[1]], [3500 + 10, a.act], [9600, a.n - 1]]],
-  ]) {
-    T = await open([393, 852], { doc: demo(10, NOW), splash: true, dpr: 2, url: URL0 + '?scene=' + n, tag: '3D заставка ' + n }); P = T.page;
-    await P.waitForSelector('.sp-bun .l3d.on', { timeout: 3000 }).catch(() => {});
-    await P.waitForTimeout(300);
-    const a = await P.evaluate((k) => L3D[k], kind);
-    ok(await P.isVisible('.sp-bun .l3d.on .l3d-box') && await P.evaluate((k) => document.querySelector('.sp-bun .l3d').dataset.l3d === k, kind), 'заставка, сцена ' + n + ': 3D-Луня «' + kind + '»');
-    const got = [], exp = want(a);
-    for (const [ms] of exp) got.push(await frameAt(P, ms));
-    eq(got, exp.map((x) => x[1]), 'заставка, сцена ' + n + ': кадры по расписанию (' + exp.map((x) => x[0] + ' мс').join(', ') + ')');
-    ok(await P.evaluate(() => { const s = document.querySelector('.sp-bun').getBoundingClientRect(), b = document.querySelector('.sp-bun .l3d-box').getBoundingClientRect(); return Math.abs(b.bottom - s.bottom) < 2 && b.top >= 0 && b.left >= 0 && b.right <= innerWidth; }), 'заставка, сцена ' + n + ': ноги на месте плоской, вся на экране');
-    await T.shot('l3d-splash-' + n);
+  // «Сегодня»: реакция на каждую оценку своя, палец проминает, окна и поздравления
+  T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, dpr: 2, keys: { miles: [] }, tag: '3D сегодня' }); P = T.page;
+  ok(await live(P) && await home(P, '#tswipe .scene'), '«Сегодня»: Мелли живая');
+  await free(P);
+  const got = {};
+  for (const v of [10, 9, 5, 3, 1]) {
+    await P.evaluate((v) => { Zef.play('look'); applyScore('food', todayStr(), v, null); }, v);
+    await P.waitForTimeout(60);
+    got[v] = (await S(P)).act;
+    await P.evaluate(() => Cheer.closeMile());
+  }
+  await P.evaluate(() => { Zef.play('axel'); }); await P.waitForTimeout(1300); // прервали прыжок — плавно, без рывка
+  const jump = await P.evaluate(async () => { let was = Zef.stats(), m = 0; Zef.play('nod'); for (let i = 0; i < 14; i++) { await new Promise((r) => requestAnimationFrame(r)); const s = Zef.stats(); if (s.T > was.T) m = Math.max(m, Math.abs(s.y - was.y) / Math.max(0.016, s.T - was.T)); was = s; } return m; });
+  ok(jump < 6, 'новое движение посреди прыжка — без рывка', String(jump));
+  ok(new Set(Object.values(got)).size === 5 && got[10] === 'axel' && got[1] === 'hug', 'на разные оценки — разные движения: ' + JSON.stringify(got));
+  await P.waitForTimeout(1500); await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(500); await free(P);
+  const pb = await P.locator('#tswipe .pet').boundingBox();
+  await T.touch('touchStart', pb.x + pb.width / 2, pb.y + pb.height * 0.45); await P.waitForTimeout(220);
+  const dent = (await S(P)).dent;
+  await T.shot('zef-press');
+  await T.touch('touchEnd'); await P.waitForTimeout(1300);
+  ok(dent > 0.08 && Math.abs((await S(P)).dent) < 0.03, 'под пальцем проминается, отпустили — расправляется', dent + ' → ' + (await S(P)).dent);
+  await free(P);
+  // окно поверх — не рисуется; закрыли — ожила
+  await P.evaluate(() => ACT.how()); await P.waitForTimeout(700);
+  ok(!(await S(P)).raf, 'под открытым окном кадры не считаются');
+  await P.evaluate(() => closeSheet()); await P.waitForTimeout(600);
+  ok((await S(P)).raf, 'окно закрыли — снова движется');
+  await P.evaluate(() => { TOUCHED = Date.now() - 200000; }); await P.waitForTimeout(400);
+  ok(!(await S(P)).raf, 'экран две минуты не трогали — замерла, батарея не тратится');
+  await T.tap('h1.dh'); await P.waitForTimeout(150);
+  ok((await S(P)).raf, 'тронули — ожила');
+  // окно серии: переезжает туда и возвращается
+  await P.evaluate(() => Cheer.mileShow({ kind: 'log', n: 30 }));
+  await P.waitForFunction(() => Zef.act === 'axel', null, { timeout: 3000 }).catch(() => {}); // здесь 3D рисует процессор: ждём сам прыжок, а не полсекунды
+  ok(await live(P) && await home(P, '.mile-card') && (await S(P)).act === 'axel', 'окно серии: Мелли там и прыгает', (await S(P)).act);
+  await P.waitForTimeout(700); await T.shot('zef-mile');
+  await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(700);
+  ok(await live(P) && await home(P, '#tswipe .scene'), 'окно закрылось — она снова на «Сегодня»');
+  // день листают: остаётся живой, на будущем дне спит
+  await T.flick(1); await P.waitForTimeout(900);
+  ok(await live(P) && (await S(P)).mood === 'sleep' && await home(P, '#tswipe .scene'), 'завтра: спит, живая');
+  await T.shot('zef-sleep');
+  await T.flick(-1); await P.waitForTimeout(900);
+  ok(await live(P) && (await S(P)).mood !== 'sleep', 'вернулись — проснулась');
+  // настройки, окно имени
+  await T.tap('.tab[data-id="set"]'); await P.waitForTimeout(400);
+  ok(await live(P) && await home(P, '.pet-card'), 'в настройках — живая');
+  await T.tap('[data-a="pet-name"]'); await P.waitForTimeout(800);
+  ok(await live(P) && await home(P, '.sheet'), 'в окне имени — живая');
+  await P.evaluate(() => closeSheet()); await P.waitForTimeout(700);
+  ok(await live(P) && await home(P, '.pet-card'), 'и обратно в карточку');
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  ok(!(await S(P)).raf && !(await S(P)).live, 'в календаре её нет — ничего не считается');
+  // видеокарта забрала память (так бывает на телефоне): картинка, потом снова живая
+  await T.tap('.tab[data-id="today"]'); await live(P);
+  await P.evaluate(() => { window.__lose = document.querySelector('.zef-cv').getContext('webgl2').getExtension('WEBGL_lose_context'); window.__lose.loseContext(); });
+  await P.waitForTimeout(300);
+  ok(!(await S(P)).live && await P.evaluate(() => getComputedStyle(document.querySelector('#tswipe .zef-i')).opacity === '1'), 'видеопамять отобрали — на экране картинка');
+  await P.evaluate(() => window.__lose.restoreContext());
+  ok(await live(P) && await home(P, '#tswipe .scene'), 'вернули — снова живая');
+  await T.close();
+
+  // все движения: ничего не обрезано краем поля, в конце стоит на своём месте; первый кадр совпадает с картинкой
+  T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, dpr: 2, tag: '3D движения' }); P = T.page;
+  await live(P);
+  const acts = await P.evaluate(async () => {
+    const cv = document.querySelector('.zef-cv'), gl = cv.getContext('webgl2'), bad = [], n = Zef.acts.length, px = new Uint8Array(cv.width * 4 * 3);
+    const el = document.querySelector('#tswipe .pet .zef');
+    for (const k of Zef.acts) {
+      if (k === 'ride') continue; // только для заставки: едет вдоль шкалы
+      Zef.run(); Zef.mount(el, { mood: 'idle', idle: false });
+      Zef.seek(0.05); Zef.play(k);
+      let cut = 0, bang = 0, t = 0.05;
+      while (Zef.act && t < 12) {
+        t += 0.12; Zef.seek(t);
+        gl.readPixels(0, cv.height - 3, cv.width, 3, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        for (let i = 3; i < px.length; i += 4) if (px[i] > 60) { cut++; break; }
+        const s = Zef.stats(); if (![s.x, s.y, s.ry, s.sq, s.bx].every(Number.isFinite)) bang++;
+      }
+      Zef.seek(t + 0.8);
+      const s = Zef.stats();
+      if (cut) bad.push(k + ': голова за краем'); if (bang) bad.push(k + ': числа сломались');
+      if (Math.abs(s.x) > 0.02 || Math.abs(s.y) > 0.02) bad.push(k + ': не вернулась на место (' + s.x.toFixed(2) + ', ' + s.y.toFixed(2) + ')');
+      if (t >= 12) bad.push(k + ': не кончается');
+    }
+    Zef.run();
+    return { n, bad };
+  });
+  ok(acts.n >= 18 && !acts.bad.length, 'все движения (' + acts.n + '): целиком в поле и возвращается на место', acts.bad.join('; '));
+  const both = await P.evaluate(async () => { // живая и картинка — одна и та же поза на том же месте
+    const el = document.querySelector('#tswipe .pet .zef'), im = el.querySelector('.zef-i');
+    Zef.run(); Zef.mount(el, { mood: 'idle', idle: false }); Zef.seek(0.02);
+    const cv = document.querySelector('.zef-cv'), A = cv.getBoundingClientRect(), B = im.getBoundingClientRect(), k = cv.width / A.width;
+    const g = (draw) => { const c = document.createElement('canvas'); c.width = 118; c.height = 180; const x = c.getContext('2d'); x.fillStyle = '#251d40'; x.fillRect(0, 0, 118, 180); draw(x); return x.getImageData(0, 0, 118, 160).data; };
+    const a = g((x) => x.drawImage(cv, (B.left - A.left) * k, (B.top - A.top) * k, B.width * k, B.height * k, 0, 0, 118, 180)), b = g((x) => x.drawImage(im, 0, 0, 118, 180));
+    let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+    return s / a.length;
+  });
+  ok(both < 6, 'живая Мелли встаёт точно на место картинки', both.toFixed(2) + ' из 255');
+  await T.close();
+
+  // заставка: сцены с Мелли; после неё — «Сегодня», машет
+  for (const n of [2, 3, 4, 6]) {
+    T = await open([393, 852], { doc: demo(10, NOW), splash: true, gl: true, dpr: 2, url: URL0 + '?scene=' + n, tag: '3D заставка ' + n }); P = T.page;
+    ok(await live(P) && await home(P, '#splash'), 'заставка, сцена ' + n + ': Мелли живая');
+    await P.evaluate(() => window.__splash.seek(9900)); await P.waitForTimeout(150);
+    const inside = await P.evaluate(() => { // ничего не обрезано краем экрана
+      const cv = document.querySelector('.zef-cv'), gl = cv.getContext('webgl2'), px = new Uint8Array(4 * cv.height);
+      let bad = 0;
+      for (const x of [0, cv.width - 1]) { gl.readPixels(x, 0, 1, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, px); for (let i = 3; i < px.length; i += 4) if (px[i] > 90) { bad++; break; } }
+      return bad;
+    });
+    ok(!inside, 'сцена ' + n + ': в конце она вся на экране');
+    await T.shot('zef-splash-' + n);
+    await P.evaluate(() => { Zef.run(); window.__splash.finish(); }); await P.waitForTimeout(1000);
+    ok(await live(P) && await home(P, '#tswipe .scene'), 'сцена ' + n + ': заставка ушла — Мелли на «Сегодня»');
+    ok((await S(P)).act === 'wave', 'и машет', (await S(P)).act);
     await T.close();
   }
-  T = await open([393, 852], { doc: demo(10, NOW), splash: true, reduced: true, url: URL0 + '?scene=4', tag: '3D заставка без движения' }); P = T.page;
-  await P.waitForSelector('.sp-bun .l3d.on', { timeout: 3000 }).catch(() => {});
-  await P.waitForTimeout(300);
-  ok(await P.evaluate(() => { const el = document.querySelector('.sp-bun .l3d'), a = L3D.sleep, b = el.querySelector('.l3d-box').getBoundingClientRect(), i = el.querySelector('img').getBoundingClientRect(); return el.querySelector('img').getAnimations().length === 0 && Math.round((b.top - i.top) / b.height) * a.c + Math.round((b.left - i.left) / b.width) === a.n - 1; }), 'заставка без движения: 3D-Луня сразу на последнем кадре (спит)');
-  await T.close();
-
-  // файл кадров не загрузился — плоская Луня, как раньше, без ошибок
-  T = await open(PHONE, { started: false, tag: '3D нет файла', route: true }); P = T.page;
-  await T.ctx.route('**/*.webp', (r) => r.abort());
-  await P.evaluate(() => { localStorage.clear(); location.reload(); });
-  await P.waitForTimeout(900);
-  ok(await P.isVisible('.intro .l3d-flat .bunny') && !(await P.locator('.intro .l3d.on').count()), 'кадры не загрузились — в приветствии плоская Луня');
-  await T.tap('[data-a="start"]');
-  await P.evaluate(() => { Cheer.mileShow({ kind: 'log', n: 7 }); });
+  T = await open([393, 852], { doc: demo(10, NOW), splash: true, gl: true, url: URL0 + '?scene=1', tag: '3D заставка без неё' }); P = T.page;
   await P.waitForTimeout(700);
-  ok(await P.isVisible('.mile .l3d-flat .bunny') && !(await P.locator('.mile .l3d.on').count()), 'и в окне серии — плоская Луня');
+  ok(!(await S(P)).raf, 'сцена без Мелли: под заставкой ничего не считается');
+  await P.evaluate(() => window.__splash.finish()); await P.waitForTimeout(500);
+  ok(await live(P) && ['enter', 'wave'].includes((await S(P)).act), 'заставка ушла — Мелли приезжает', (await S(P)).act);
   await T.close();
 
-  // «уменьшение движения»: первый кадр, без движения
-  T = await open(PHONE, { started: false, reduced: true, tag: '3D без движения' }); P = T.page;
-  await P.waitForSelector('.intro .l3d.on', { timeout: 3000 }).catch(() => {});
-  await P.waitForTimeout(800);
-  ok(await P.isVisible('.intro .l3d.on .l3d-box'), 'без движения: 3D-Луня видна');
-  eq(await P.evaluate(() => document.querySelector('.intro .l3d img').getAnimations().length), 0, 'без движения: стоит на первом кадре');
-  await P.tap('.intro-pet');
-  await P.waitForTimeout(150);
-  eq(await P.evaluate(() => document.querySelector('.intro .l3d img').getAnimations().length), 0, 'без движения: и касание её не двигает');
-  await T.close();
+  // «уменьшение движения» и устройство без 3D: картинка, без ошибок
+  for (const [o, what] of [[{ reduced: true, gl: true }, '«уменьшение движения»'], [{}, 'устройство без 3D']]) {
+    T = await open(PHONE, Object.assign({ doc: demo(3, NOW, { bare: true }), tag: '3D нет: ' + what }, o)); P = T.page;
+    await T.rate('food', 9); await P.waitForTimeout(1300);
+    await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(300);
+    await T.tap('#tswipe .pet');
+    ok(!(await S(P)).live && await P.locator('.zef-cv').count() === 0 && await P.evaluate(() => { const i = document.querySelector('#tswipe .zef-i'); return i.naturalWidth > 100 && getComputedStyle(i).opacity === '1'; }), what + ': вместо живой — картинка');
+    await T.close();
+  }
 }
 
 // ---------- редкие случаи: полночь, отмена после других правок, две вкладки, заметка, вырез экрана ----------
@@ -1797,6 +1930,63 @@ async function edges() {
   eq(await P.locator('.mile').count(), 0, 'Escape закрывает окно серии');
   await T.close();
 
+  // страница ещё катится, палец остановил её на шкале — это не оценка
+  T = await open(PHONE, { doc: demo(5, NOW), tag: 'остановка прокрутки' }); P = T.page;
+  let mb = await T.box('#rate-sport .pl', 2);
+  await P.evaluate(() => { window.scrollBy(0, 40); return new Promise((r) => requestAnimationFrame(() => r())); });
+  await P.touchscreen.tap(mb.x, mb.y - 40);
+  eq((await T.day(TODAY)).sport, 0, 'касание, которое остановило прокрутку, оценку не ставит');
+  await P.waitForTimeout(250);
+  await P.touchscreen.tap(mb.x, mb.y - 40); await P.waitForTimeout(100);
+  eq((await T.day(TODAY)).sport, 3, 'а следующее — ставит');
+  await P.evaluate(() => { Cheer.closeMile(); window.scrollTo(0, 0); }); await P.waitForTimeout(900);
+  await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(400);
+  // второй палец посреди листания: день возвращается на место, а не застревает
+  const c2 = await T.ctx.newCDPSession(P), sb = await P.locator('#tswipe .scene').boundingBox(), sy = sb.y + 90, left0 = await P.evaluate(() => document.querySelector('#tswipe').getBoundingClientRect().left);
+  const pt = (type, pts) => c2.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i + 1 })) });
+  await pt('touchStart', [[300, sy]]);
+  for (let i = 1; i <= 6; i++) { await pt('touchMove', [[300 - i * 20, sy]]); await P.waitForTimeout(16); }
+  await pt('touchStart', [[180, sy], [320, sy + 60]]); await P.waitForTimeout(40);
+  await pt('touchMove', [[150, sy], [330, sy + 60]]); await pt('touchEnd', []);
+  await P.waitForTimeout(600);
+  eq([await T.shown(), await P.evaluate(() => document.querySelector('#tswipe').getBoundingClientRect().left), await P.locator('.pg-nb').count()], [TODAY, left0, 0], 'второй палец посреди листания — день вернулся на место');
+  // окно открыли — страница под ним стоит, где стояла
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  await P.evaluate(() => window.scrollBy(0, -700)); await P.waitForTimeout(200);
+  const y1 = await P.evaluate(() => scrollY);
+  await T.tap('[data-a="cal-fx"]'); await P.waitForTimeout(400);
+  eq(await P.evaluate(() => [scrollY, Math.round(document.querySelector('.cal-head').getBoundingClientRect().top)]), [y1, 0], 'открыли окно — календарь под ним не сдвинулся, шапка на месте');
+  await P.evaluate(() => closeSheet()); await P.waitForTimeout(400);
+  eq(await P.evaluate(() => scrollY), y1, 'закрыли — тоже');
+  await T.close();
+  // утреннее приветствие вечером меняется; фраза, оставшаяся с утра, уходит
+  T = await open(PHONE, { doc: demo(5, NOW), now: at('2026-12-20T08:00:00'), tag: 'приветствие' }); P = T.page;
+  const hi = await T.say();
+  await vis(P, 'hidden'); await vis(P, 'visible', at('2026-12-20T10:30:00'));
+  await P.evaluate((t) => { window.__now = t; }, at('2026-12-20T21:00:00')); await vis(P, 'visible');
+  await P.waitForTimeout(300);
+  ok((await T.say()) !== hi, 'утреннее «доброе утро» к вечеру сменилось', hi + ' → ' + await T.say());
+  await T.rate('food', 9); await P.waitForTimeout(200);
+  const said = await T.say();
+  await vis(P, 'hidden'); await vis(P, 'visible', at('2026-12-20T21:45:00')); await P.waitForTimeout(300);
+  ok((await T.say()) !== said, 'через 45 минут прежняя похвала не висит', said);
+  await T.close();
+  // оценка за вчера: без «сегодня» и «завтра» в фразе
+  T = await open(PHONE, { doc: demo(0, NOW), tag: 'фразы за вчера' }); P = T.page;
+  const wrong = await P.evaluate(() => { const bad = []; for (const k of ['foodHi', 'foodMid', 'foodLo', 'sportHi', 'sportMid', 'sportLo', 'rest']) for (let i = 0; i < 40; i++) { const t = phrase(k, true); if (!t || /сегодня|завтра/i.test(t)) bad.push(k + ': ' + t); } return bad; });
+  eq(wrong, [], 'фразы за вчерашний день — без «сегодня» и «завтра»');
+  // сила фактора: переключили на «было / не было» и обратно — отметки те же
+  await P.evaluate(() => { DOC.days['2026-12-18'] = Object.assign(Core.emptyDay(), { food: 5, f: { fStress01: 3 }, u: 5 }); const f = DOC.factors.fStress01, o = (k) => ({ name: f.name, emo: f.emo, group: 'Жизнь', k }); saveFactor('fStress01', o('yn')); DOC = Core.clean(JSON.parse(JSON.stringify(DOC))); saveFactor('fStress01', o('lv')); });
+  eq((await T.doc()).days['2026-12-18'].f, { fStress01: 3 }, 'силу фактора выключили и включили — прошлые отметки не потерялись');
+  await T.close();
+  // клавиши: под открытым окном шкала не меняется
+  T = await open([1470, 956], { doc: demo(3, NOW), mouse: true, tag: 'клавиши под окном' }); P = T.page;
+  await P.focus('#rate-food .meter');
+  await P.evaluate(() => ACT.how()); await P.waitForTimeout(300);
+  await P.evaluate(() => document.querySelector('#rate-food .meter').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
+  eq((await T.day(TODAY)).food, 0, 'под открытым окном стрелки оценку не меняют');
+  await T.close();
+
   // iPhone 12 Pro Max боком: вырез экрана слева не закрывает меню и записи
   T = await open([926, 428], { doc: demo(20, NOW), tag: 'вырез' }); P = T.page;
   const cdp = await T.ctx.newCDPSession(P);
@@ -1822,12 +2012,19 @@ async function edges() {
   await P.evaluate(() => Cloud.save().catch(() => {}));
   eq(await P.evaluate(() => Cloud.err), '', 'лимит запросов к хранилищу не выдаётся за плохой ключ');
   await T.close();
+  // ключ перестал работать, а она нажала «Восстановить»: окно просит новый ключ, а не «попробуй позже»
+  const gh2 = ghMock();
+  T = await open(PHONE, { doc: demo(3, NOW), gh: gh2, keys: { gh: { token: KEY('Z'), dev: 'abc123', kind: 'iphone' }, cloud: { at: NOW - 1000, hash: 'x' } }, tag: 'ключ при восстановлении' }); P = T.page;
+  await T.tap('.tab[data-id="set"]'); await T.tap('[data-a="cloud"]'); await P.waitForTimeout(400);
+  await T.tap('.sheet [data-a="cloud-load"]'); await P.waitForTimeout(600);
+  ok(await P.evaluate(() => Cloud.err) === 'auth' && await P.isVisible('.sheet .inp.key'), 'ключ не подошёл при восстановлении — окно просит новый');
+  await T.close();
 
   // открыли напрямую картинку сайта — сохранённая для работы без интернета страница не испортилась
   T = await open(PHONE, { doc: demo(3, NOW), sw: true, tag: 'офлайн-копия' }); P = T.page;
   await P.evaluate(() => navigator.serviceWorker.ready);
   await P.waitForTimeout(500);
-  await P.goto(URL0 + 'luna-wave.webp');
+  await P.goto(URL0 + 'icon-512.png');
   await P.waitForTimeout(400);
   await T.ctx.setOffline(true);
   await P.goto(URL0).catch(() => {});
@@ -1843,12 +2040,14 @@ async function edges() {
   browser = await chromium.launch();
   const t0 = Date.now();
   const only = ONLY;
-  const run = async (name, fn) => { if (only.length && !only.includes(name)) return; try { await fn(); } catch (e) { ok(false, 'проверка «' + name + '» оборвалась', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')); } };
+  const SC = ['scenes', 'day', 'swipe', 'night', 'cal', 'set', 'copy', 'streak', 'reduced', 'desk', 'rotate', 'midnight', 'many'];
+  const run = async (name, fn) => { if (only.length && !only.includes(name) && !(name === 'scenes' && only.some((x) => SC.includes(x)))) return; try { await fn(); } catch (e) { ok(false, 'проверка «' + name + '» оборвалась', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')); } };
   await run('view', viewAll);
   put('dev', 1);
   await run('scenes', scenarios);
   await run('edges', edges);
-  await run('luna3d', luna3d);
+  await run('zef', zef);
+  await run('sview', splashView);
   await run('splash', splash);
   await run('cloud', cloud);
   put('dev', 1);
@@ -1856,6 +2055,7 @@ async function edges() {
   const uniq = [...new Set(allErrs)];
   ok(uniq.length === 0, 'нет ошибок в консоли', uniq.slice(0, 6).join(' || '));
   await browser.close();
+  if (browserGl) await browserGl.close();
   server.close();
   console.log('\n' + (fails ? 'НЕ ПРОШЛО: ' + fails + ' из ' + (fails + passed) + '\n  — ' + failed.join('\n  — ') : 'Всё прошло: ' + passed + ' проверок') + ' (' + Math.round((Date.now() - t0) / 1000) + ' с). Скриншоты — в .work/check' + PART + '/');
   process.exit(fails ? 1 : 0);

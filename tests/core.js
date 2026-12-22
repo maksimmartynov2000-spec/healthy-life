@@ -74,7 +74,7 @@ eq([['food', 9, 0], ['food', 8, 0], ['food', 7, 0], ['food', 5, 0], ['food', 4, 
   eq(x.factors.f001.emo, '🥱', 'значок — один знак');
   eq(x.factors.f002.g, '', 'несуществующая группа сброшена');
   eq(x.factors.f004.d, 1, 'убранный фактор помнится');
-  eq(x.days['2026-12-01'], { food: 8, sport: 0, rest: 1, f: { f001: 1, f002: 1, f004: 2 }, note: 'привет', u: 9 }, 'день: отдых без оценки спорта, сила факторов в пределах');
+  eq(x.days['2026-12-01'], { food: 8, sport: 0, rest: 1, f: { f001: 3, f002: 1, f004: 2 }, note: 'привет', u: 9 }, 'день: отдых без оценки спорта, сила факторов в пределах');
   eq(x.days['2026-12-02'], { food: 0, sport: 0, rest: 0, f: { f002: 2 }, note: '', u: 0 }, 'день: плохие оценки сброшены');
   eq(Object.keys(x.days), ['2026-12-01', '2026-12-02'], 'плохие даты отброшены');
   eq(Core.clean(x), x, 'повторная очистка ничего не меняет');
@@ -103,6 +103,17 @@ eq([['food', 9, 0], ['food', 8, 0], ['food', 7, 0], ['food', 5, 0], ['food', 4, 
   ok(m.days['2026-12-03'], 'новый день добавился');
   eq(m.pet.name, 'Б', 'имя: более позднее');
   eq(Core.merge(m, a), m, 'повторное вливание ничего не меняет');
+  // один и тот же фактор завели на двух устройствах — после объединения он один, отметки обоих на месте
+  const one = Core.clean({ groups: { gAAA1: { id: 'gAAA1', name: 'Сон', o: 1, u: 1 } }, factors: { fAAA1: { id: 'fAAA1', name: 'Плохо спала', emo: '🥱', g: 'gAAA1', k: 'yn', o: 1, u: 1 } }, days: { '2026-12-01': { food: 5, f: { fAAA1: 1 }, u: 1 } } });
+  const two = Core.clean({ groups: { gBBB1: { id: 'gBBB1', name: 'сон ', o: 1, u: 2 } }, factors: { fBBB1: { id: 'fBBB1', name: 'плохо спала', emo: '😴', g: 'gBBB1', k: 'lv', o: 1, u: 2 } }, days: { '2026-12-02': { food: 6, f: { fBBB1: 3 }, u: 1 } } });
+  const j = Core.merge(one, two);
+  const byId = (d) => JSON.stringify(d, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
+  eq(byId(Core.merge(two, one)), byId(j), 'одинаковые факторы: порядок объединения не важен');
+  eq([Core.factors(j).length, Object.values(j.groups).filter((g) => !g.d).length], [1, 1], 'одинаковые факторы и группы с двух устройств — по одному');
+  eq([j.days['2026-12-01'].f, j.days['2026-12-02'].f], [{ fAAA1: 1 }, { fAAA1: 3 }], 'отметки обоих устройств — у одного фактора');
+  eq(j.factors.fAAA1.g, 'gAAA1', 'и он в своей группе');
+  eq([Core.merge(j, two), Core.merge(j, one)], [j, j], 'и дальше объединять можно сколько угодно');
+  eq(Core.mergeStats(one, two).newFactors, 0, 'такой же фактор новым не считается');
   eq(Core.merge(a, Core.blank()), Core.clean(a), 'вливание пустой копии ничего не меняет');
   const st = Core.mergeStats(a, b);
   eq(st, { days: 3, newDays: 1, changed: 1, factors: 2, newFactors: 1, from: '2026-12-01', to: '2026-12-03' }, 'что изменится при восстановлении');
@@ -203,6 +214,8 @@ ok(Object.values(PHRASES).flat().every((t) => !/\b(Вы|вы|вам|вас|ва�
   a.days['2026-12-02'] = Object.assign(Core.emptyDay(), { food: 3, u: 100 });
   b.days['2026-12-02'] = Object.assign(Core.emptyDay(), { food: 9, u: 200 });
   b.days['2026-12-03'] = Object.assign(Core.emptyDay(), { sport: 6, u: 100 });
+  eq(Core.clean({ pet: { name: 'Луня', u: 3 } }).pet.name, 'Мелли', 'прежнее имя по умолчанию меняется вместе с персонажем');
+  eq(Core.clean({ pet: { name: 'Пушинка', u: 3 } }).pet.name, 'Пушинка', 'а своё имя остаётся');
   const m = Core.mergeAll([a, b]);
   ok(m.days['2026-12-01'].food === 7 && m.days['2026-12-02'].food === 9 && m.days['2026-12-03'].sport === 6, 'копии с двух устройств складываются: по дню побеждает более поздняя правка');
   ok(Object.keys(Core.mergeAll([]).days).length === 0 && JSON.stringify(Core.mergeAll([a]).days) === JSON.stringify(Core.clean(a).days), 'ни одной копии — пустой журнал, одна — она сама');

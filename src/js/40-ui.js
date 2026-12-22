@@ -11,6 +11,7 @@ let DRAWN = '';      // какой день был «сегодня», когд�
 function render() {
   const app = $('#app'), tabs = $('#tabs');
   noteFlush(); // дописанное в заметке — сначала сохранить
+  if (DRAWN && DRAWN !== todayStr()) SAY = null; // наступил новый день — вчерашняя фраза больше не к месту
   DRAWN = todayStr();
   if (VIEW.tday === DRAWN) VIEW.tday = '';
   if (!started()) {
@@ -69,41 +70,53 @@ ACT.tab = (el) => {
 const SWIPES = {};
 const NO_SWIPE = '.meter, textarea, input, select, [data-noswipe]'; // здесь палец занят другим
 let SLIDING = false, SWIPED = 0;
+let FINISH = null; // закончить листание сразу (палец коснулся экрана, пока лента ещё доезжала)
+// Коснулись, пока день ещё доезжал: листание заканчиваем и смотрим, что под пальцем теперь, — касание не пропадает.
+let ARRIVED = 0;
+document.addEventListener('pointerdown', (e) => { if (FINISH && !e.button) { FINISH(); ARRIVED = Date.now(); } }, { capture: true, passive: true });
+const hitEl = (t, target) => (Date.now() - ARRIVED < 700 && (t.clientX || t.clientY) && document.elementFromPoint(t.clientX, t.clientY)) || target;
 const zonesOf = (tab) => [].concat(SWIPES[tab] || []);
 const mainZone = () => { const z = zonesOf(TAB); return z[z.length - 1]; };
 const tx = (el, x) => { el.style.transform = x ? 'translate3d(' + x + 'px,0,0)' : ''; };
 
-// поставить соседей: targets — {1: состояние справа, −1: слева}; вернуть блоки с соседями
-function pgBuild(z, targets) {
-  const from = z.cur(), out = [];
-  for (const dir of [1, -1]) {
-    if (targets[dir] === undefined) continue;
-    for (const [sel, html] of z.panes(from, targets[dir])) {
-      if (html == null) continue;
-      const el = $(sel), pg = el && el.parentNode;
-      if (!el || !pg || !pg.classList.contains('pager')) continue;
-      let p = out.find((x) => x.el === el);
-      if (!p) { p = { el, w: pg.clientWidth, nb: {} }; out.push(p); }
-      const t = document.createElement('div');
-      t.innerHTML = nb(html); // как в render(): иначе после листания строки переносились бы по-другому
-      const nx = t.firstElementChild;
-      nx.removeAttribute('id');
-      for (const x of nx.querySelectorAll('[id]')) if (!x.closest('svg')) x.removeAttribute('id'); // у рисунков номера градиентов свои — их не трогаем
-      nx.classList.add('pg-nb');
-      nx.setAttribute('aria-hidden', 'true');
-      nx.inert = true;
-      nx.style.cssText = 'position:absolute;top:' + el.offsetTop + 'px;left:' + (el.offsetLeft + dir * p.w) + 'px;width:' + el.offsetWidth + 'px;margin:0';
-      pg.appendChild(nx);
-      p.nb[dir] = nx;
-      const note = $('textarea', nx);
-      if (note && note.value) noteFit(note); // длинная заметка соседнего дня — сразу в полный рост
-    }
+// поставить соседа со стороны dir (1 — справа, −1 — слева) для «to»; panes — блоки с соседями, дописываются
+function pgAdd(z, panes, dir, to) {
+  for (const [sel, html] of z.panes(z.cur(), to)) {
+    if (html == null) continue;
+    const el = $(sel), pg = el && el.parentNode;
+    if (!el || !pg || !pg.classList.contains('pager')) continue;
+    let p = panes.find((x) => x.el === el);
+    if (!p) { p = { el, w: pg.clientWidth, nb: {} }; panes.push(p); }
+    if (p.nb[dir]) continue;
+    const t = document.createElement('div');
+    t.innerHTML = nb(html); // как в render(): иначе после листания строки переносились бы по-другому
+    const nx = t.firstElementChild;
+    for (const x of [nx, ...nx.querySelectorAll('[id]')]) if (x.id) { x.dataset.nid = x.id; x.removeAttribute('id'); } // номера вернутся, когда сосед станет главным
+    nx.classList.add('pg-nb');
+    nx.setAttribute('aria-hidden', 'true');
+    nx.inert = true;
+    nx.style.cssText = 'position:absolute;top:' + el.offsetTop + 'px;left:' + (el.offsetLeft + dir * p.w) + 'px;width:' + el.offsetWidth + 'px;margin:0';
+    pg.appendChild(nx);
+    p.nb[dir] = nx;
+    const note = $('textarea', nx);
+    if (note && note.value) noteFit(note); // длинная заметка соседнего дня — сразу в полный рост
   }
-  return out;
+  return panes;
+}
+// сосед занимает место главного: он уже нарисован, заново собирать весь экран не нужно
+function pgPromote(p, dir) {
+  const nx = p.nb[dir], other = p.nb[-dir];
+  if (other) other.remove();
+  nx.classList.remove('pg-nb');
+  nx.removeAttribute('aria-hidden'); nx.removeAttribute('style'); nx.inert = false;
+  p.el.replaceWith(nx);
+  for (const x of [nx, ...nx.querySelectorAll('[data-nid]')]) if (x.dataset.nid) { x.id = x.dataset.nid; delete x.dataset.nid; }
 }
 const pgEls = (p) => [p.el, p.nb[1], p.nb[-1]].filter(Boolean);
 function pgMove(panes, dx) {
   const dir = dx < 0 ? 1 : -1;
+  Zef.nudge((dx - (panes.dx || 0)) * -0.012); // лента едет — Мелли покачивается
+  panes.dx = dx;
   for (const p of panes) { const x = p.nb[dir] ? dx : 0; pgEls(p).forEach((el) => tx(el, x)); }
 }
 function pgClear(panes) {
@@ -118,17 +131,22 @@ function pgFinish(z, panes, dir, to, dx, v) {
   const commitPg = () => {
     if (over) return;
     over = true;
-    pgClear(panes);
+    FINISH = null;
     anims.forEach((a) => { a.onfinish = a.oncancel = null; a.cancel(); }); // иначе конец анимации держал бы блок и он не ехал за пальцем
-    if (dir) {
+    if (!dir) pgClear(panes);
+    else {
       z.set(to);
-      render();
+      PET_DIR = dir;
+      // соседи уже на экране — ставим их на место главных; новый день наступил или чего-то нет — рисуем заново
+      if (z.done && DRAWN === todayStr() && panes.length && panes.every((p) => p.nb[dir])) { panes.forEach((p) => pgPromote(p, dir)); z.done(to); for (const f of AFTER) f(); }
+      else { pgClear(panes); render(); }
       if (!REDUCED() && z.fade) for (const sel of z.fade) for (const el of document.querySelectorAll(sel)) if (el.animate) el.animate([{ opacity: 0.25 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
     }
     SLIDING = false;
   };
   if (REDUCED() || !anim.length || !anim[0].el.animate || dist < 1) { commitPg(); return; }
   SLIDING = true;
+  FINISH = commitPg;
   const speed = Math.max(Math.abs(v || 0), 0);
   const ms = Math.round(Math.min(380, Math.max(dir ? 200 : 240, speed > 0.1 ? dist / speed * 1.6 : 320)));
   const easing = speed > 0.1 ? 'cubic-bezier(.25, .8, .35, 1)' : 'cubic-bezier(.4, 0, .2, 1)';
@@ -150,49 +168,68 @@ function pgFinish(z, panes, dir, to, dx, v) {
 // листнуть кнопкой или клавишей: на dir (+1 вперёд, −1 назад), to — куда (по умолчанию соседнее)
 function slide(dir, to) {
   const z = mainZone();
-  if (!z || SLIDING) return;
+  if (!z) return;
+  if (FINISH) FINISH();
   if (to === undefined) to = z.step(z.cur(), dir);
   if (to === z.cur()) return;
-  const panes = REDUCED() ? [] : pgBuild(z, { [dir]: to });
+  const panes = REDUCED() ? [] : pgAdd(z, [], dir, to);
   pgFinish(z, panes, dir, to, 0, 0);
 }
 (() => {
-  let s = null;
+  let s = null, box = null;
+  // Слушаем движение пальца только на «Сегодня» (и только там, где есть что листать): календарь и настройки
+  // прокручиваются, не дожидаясь нас. Если блок под пальцем заменили (долистали предыдущий день), события
+  // приходят на снятый с экрана элемент — поэтому тогда слушаем и его.
+  const listen = (el, on) => {
+    const f = on ? 'addEventListener' : 'removeEventListener';
+    el[f]('touchmove', move, { passive: false }); el[f]('touchend', end); el[f]('touchcancel', end);
+  };
+  AFTER.push(() => { const el = SWIPES[TAB] ? $('#app') : null; if (el === box) return; if (box) listen(box, false); box = el; if (box) listen(box, true); });
+  const drop = (g) => { if (g && g.own) listen(g.own, false); };
   document.addEventListener('touchstart', (e) => {
-    s = null;
     TOUCHED = Date.now();
-    if (SLIDING || SHEETS.length || e.touches.length !== 1 || !e.target.closest || !started()) return;
-    if (e.target.closest(NO_SWIPE)) return;
-    const z = zonesOf(TAB).find((x) => e.target.closest(x.area));
-    if (!z) return;
-    const t = e.touches[0], cur = z.cur();
-    s = { x: t.clientX, y: t.clientY, dx: 0, mode: 0, z, pts: [[Date.now(), t.clientX]] };
-    // соседей ставим сразу при касании: пока палец сдвинется, они уже готовы — лента не дёргается в начале
-    s.to = { 1: z.step(cur, 1), '-1': z.step(cur, -1) };
-    s.panes = REDUCED() ? [] : pgBuild(z, s.to);
+    if (s) { // второй палец посреди листания — возвращаемся на место
+      const g = s;
+      s = null; drop(g);
+      if (g.mode === 1) pgFinish(g.z, g.panes, 0, null, g.dx, 0); else pgClear(g.panes);
+      return;
+    }
+    if (SHEETS.length || e.touches.length !== 1 || !e.target.closest || !started()) return;
+    const t = e.touches[0], el = hitEl(t, e.target), z = zonesOf(TAB).find((x) => el.closest(x.area));
+    if (!z || el.closest(NO_SWIPE)) return;
+    if (FINISH) FINISH(); // предыдущее листание ещё ехало — оно закончено, начинаем следующее без ожидания
+    const cur = z.cur();
+    s = { x: t.clientX, y: t.clientY, dx: 0, mode: 0, z, pts: [[Date.now(), t.clientX]], panes: [], to: { 1: z.step(cur, 1), '-1': z.step(cur, -1) }, own: null };
+    if (box && !box.contains(e.target)) { s.own = e.target; listen(e.target, true); }
   }, { passive: true });
-  document.addEventListener('touchmove', (e) => {
+  const need = (dir) => { if (!REDUCED() && !s[dir]) { s[dir] = 1; pgAdd(s.z, s.panes, dir, s.to[dir]); } }; // соседа строим, когда ясно, с какой он стороны
+  function move(e) {
     if (!s) return;
     const t = e.touches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
     if (!s.mode) {
+      if (Math.abs(dx) > 3 && Math.abs(dx) > Math.abs(dy) * 1.2) need(dx < 0 ? 1 : -1);
       if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) {
         s.mode = 1;
         s.x0 = dx; // без рывка: лента начинает с того места, где палец сейчас
+        Zef.release();
         if (document.activeElement && document.activeElement.blur && document.activeElement !== document.body) document.activeElement.blur();
-      } else if (Math.abs(dy) > 10) { pgClear(s.panes); s = null; return; }
+      } else if (Math.abs(dy) > 10) { pgClear(s.panes); drop(s); s = null; return; }
       else return;
     }
     if (e.cancelable) e.preventDefault();
     s.dx = dx - s.x0;
+    if (s.dx) need(s.dx < 0 ? 1 : -1);
     s.pts.push([Date.now(), t.clientX]);
     if (s.pts.length > 6) s.pts.shift();
     pgMove(s.panes, s.dx);
-  }, { passive: false });
-  const end = (e) => {
+  }
+  function end(e) {
     const g = s;
     s = null;
     if (!g) return;
+    drop(g);
     if (g.mode !== 1) { pgClear(g.panes); return; }
+    if (e.cancelable) e.preventDefault(); // это было листание, а не нажатие
     SWIPED = Date.now();
     const p0 = g.pts[0], p1 = g.pts[g.pts.length - 1], dt = Math.max(p1[0] - p0[0], 1);
     const v = Date.now() - p1[0] > 90 ? 0 : (p1[1] - p0[1]) / dt; // палец остановился перед тем, как отпустить, — скорости нет
@@ -204,9 +241,7 @@ function slide(dir, to) {
     }
     if (dir && (dir === 1 ? g.dx > 0 : g.dx < 0)) dir = 0; // палец повернул назад — остаёмся
     pgFinish(g.z, g.panes, dir, dir ? g.to[dir] : null, g.dx, v);
-  };
-  document.addEventListener('touchend', end);
-  document.addEventListener('touchcancel', end);
+  }
 })();
 
 // ---------- окна снизу ----------
@@ -222,6 +257,7 @@ function openSheet(opts) {
   SHEETS.push(sh);
   sheetRender();
   document.documentElement.classList.add('lock');
+  Zef.release();
   wrap.offsetWidth; // чтобы переход начался с закрытого положения
   wrap.classList.add('on');
   bindDrag(sh);
@@ -255,6 +291,7 @@ function closeSheet(all) {
   if (sh.opts.onClose) sh.opts.onClose();
   if (!SHEETS.length) {
     document.documentElement.classList.remove('lock');
+    Zef.wake();
     if (started() && todayStr() !== DRAWN) setTimeout(wake, 0); // пока окно было открыто, наступил новый день
   }
   toastPlace();
@@ -338,12 +375,12 @@ ACT.undo = () => { $('#toast').classList.remove('on'); undoLast(); };
 
 // ---------- нажатия и поля ----------
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-a]');
-  if (!el || el.disabled || Date.now() - SWIPED < 350) return; // после свайпа касание не считается
+  const el = hitEl(e, e.target).closest('[data-a]');
+  if (!el || el.disabled || Date.now() - SWIPED < 50) return; // нажатие, которое браузер досылает сразу после листания
   const fn = ACT[el.dataset.a];
   if (fn) fn(el, e);
 });
-document.addEventListener('pointerdown', () => { TOUCHED = Date.now(); }, { passive: true });
+document.addEventListener('pointerdown', () => { TOUCHED = Date.now(); Zef.wake(); }, { passive: true });
 document.addEventListener('keydown', (e) => {
   TOUCHED = Date.now();
   if ($('.mile')) { if (e.key === 'Escape') Cheer.closeMile(); if (e.key === 'Escape' || e.key.startsWith('Arrow')) return; } // окно серии: дни под ним не листаются
@@ -375,5 +412,5 @@ function sheetKeep() {
   for (const t of sh.el.querySelectorAll('[data-f]')) if (t.matches('input, textarea, select')) sh.form[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value;
 }
 
-// Занято ли приложение (для самообновления): открыто окно, идёт поздравление или экран трогали только что.
-window.appBusy = () => SHEETS.length > 0 || !!document.querySelector('.mile') || Date.now() - TOUCHED < 20000;
+// Занято ли приложение (для обновления в фоне): открыто окно или идёт поздравление.
+window.appBusy = () => SHEETS.length > 0 || !!document.querySelector('.mile');
