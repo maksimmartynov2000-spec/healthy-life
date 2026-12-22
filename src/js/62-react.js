@@ -3,6 +3,7 @@
 const React = (() => {
   // тема: чем отвечает (по очереди) и какое настроение остаётся на несколько секунд
   const T = {
+    dark: [['bighug'], 'love'], loss: [['bighug', 'comfort'], 'love'], kin: [['comfort', 'offer'], 'care'], hungry: [['cocoa'], 'care'],
     period: [['tummy', 'cocoa'], 'care'], over: [['comfort', 'offer'], 'care'], sick: [['wrap', 'sneeze'], 'care'], pain: [['comfort', 'cheek'], 'care'],
     sad: [['bighug', 'offer'], 'love'], angry: [['huff'], 'care'], worry: [['breathe'], 'calm'], nosleep: [['rubeyes', 'yawn'], 'calm'], tired: [['droop', 'comfort'], 'care'],
     party: [['party'], 'joy'], love: [['kiss'], 'joy'], gift: [['wow'], 'joy'], skate: [['axel', 'swan'], 'joy'], run: [['run'], 'joy'], yoga: [['stretch'], 'joy'],
@@ -12,10 +13,11 @@ const React = (() => {
   };
   // чем занимается сама в такой день — вперемешку с обычными мелочами
   const DAYS = {
+    dark: ['cocoa', 'warm'], loss: ['cocoa', 'warm'], kin: ['cocoa', 'warm'], hungry: ['cocoa'],
     sick: ['wrap', 'sneeze', 'cocoa'], pain: ['cocoa', 'warm'], period: ['tummy', 'cocoa', 'warm'], nosleep: ['yawn', 'doze', 'rubeyes'], tired: ['yawn', 'droop', 'warm'],
     worry: ['breathe'], sad: ['cocoa', 'warm'], work: ['wipe'], gladsleep: ['stretch', 'hum'],
   };
-  const QUIET = ['sick', 'pain', 'period', 'nosleep', 'tired', 'sad'];
+  const QUIET = ['dark', 'loss', 'kin', 'sick', 'pain', 'period', 'nosleep', 'tired', 'sad'];
   const turn = {}, said = {};
   let plateAt = 0;
   const act = (k) => { const l = T[k][0]; turn[k] = ((turn[k] === undefined ? Math.floor(Math.random() * l.length) : turn[k]) + 1) % l.length; return l[turn[k]]; };
