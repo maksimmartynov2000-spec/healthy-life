@@ -27,7 +27,8 @@ async function shot(page, o) {
     if (o.act) Zef.play(o.act, {});
     if (!Zef.seek(o.t || 0)) throw new Error('не нарисовалась: ' + Zef.err);
     const cv = box.querySelector('canvas'), out = document.createElement('canvas'), k = o.k || 1;
-    out.width = Math.round(cv.width * k); out.height = Math.round(cv.height * k);
+    if (Math.abs(cv.width - o.W) > 2 || Math.abs(cv.height - o.H) > 2) throw new Error('холст урезан: ' + cv.width + '×' + cv.height + ' вместо ' + o.W + '×' + o.H);
+    out.width = Math.round(o.W * k); out.height = Math.round(o.H * k);
     const c = out.getContext('2d');
     c.imageSmoothingQuality = 'high';
     if (o.bg) o.bg.forEach((g) => { // фон значка: радиальный градиент [x, y, r, [доля, цвет]…] в долях поля
@@ -46,10 +47,10 @@ async function shot(page, o) {
 (async () => {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: 1300, height: 1300 }, deviceScaleFactor: 1 });
-  await page.addInitScript(() => { window.__noFit = true; }); // снимаем во всю чёткость: подбор числа точек — только для телефона
   page.on('pageerror', (e) => { console.error(e.message); process.exitCode = 1; });
   await page.setContent('<body style="margin:0"></body>');
   await page.evaluate((s) => {
+    window.__noFit = true; // снимаем во всю чёткость: подбор числа точек — только для телефона
     window.__zefKeep = 1; window.REDUCED = () => false;
     const el = document.createElement('script');
     el.textContent = 'const ZEF_STILL = {};\n' + s + '\nwindow.Zef = Zef; window.__FRAME = FRAME;';

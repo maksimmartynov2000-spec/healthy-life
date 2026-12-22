@@ -262,5 +262,19 @@ ok(Object.values(PHRASES).flat().every((t) => !/\b(Вы|вы|вам|вас|ва�
   ok(Object.keys(Core.mergeAll([]).days).length === 0 && JSON.stringify(Core.mergeAll([a]).days) === JSON.stringify(Core.clean(a).days), 'ни одной копии — пустой журнал, одна — она сама');
 }
 
+// значки и запасные картинки Мелли — нужного размера (холст 3D на съёмке мог оказаться урезанным)
+{
+  const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
+  for (const [f, w] of [['apple-touch-icon.png', 180], ['icon-192.png', 192], ['icon-512.png', 512], ['icon-maskable-512.png', 512]]) {
+    const b = fs.readFileSync(path.join(root, f));
+    eq([b.readUInt32BE(16), b.readUInt32BE(20)], [w, w], 'размер значка ' + f);
+  }
+  const F = /const FRAME = \{ w: ([\d.]+), h: ([\d.]+)/.exec(fs.readFileSync(path.join(root, 'src/js/21-zef.js'), 'utf8'));
+  for (const [, k, x] of fs.readFileSync(path.join(root, 'src/js/19-stills.js'), 'utf8').matchAll(/^\s+(\w+): 'data:image\/webp;base64,([^']+)'/gm)) {
+    const b = Buffer.from(x, 'base64');
+    eq([b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1], [Math.round(F[1] * 200), Math.round(F[2] * 200)], 'размер картинки «' + k + '»');
+  }
+}
+
 console.log(bad ? '\nНе сошлось: ' + bad + ' из ' + n : 'Всё прошло (' + n + ' проверок)');
 process.exit(bad ? 1 : 0);
