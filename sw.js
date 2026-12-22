@@ -1,45 +1,52 @@
-// Balance — служебный файл (service worker): открытие без интернета.
-// Страница — из сети (свежая версия), без сети или за 4 секунды не ответила — из сохранённой копии.
-// Значки, manifest и кадры 3D-Луни — из копии. Проверка обновления (?upd=) сюда не попадает.
-const CACHE = 'bal-v3';
-const FILES = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'luna-jump.webp', 'luna-wave.webp', 'luna-hop.webp', 'luna-sleep.webp', 'luna-hug.webp'];
+// Balance — служебный файл (service worker): приложение открывается с устройства сразу, даже без сети,
+// а новая версия скачивается в фоне и включается, когда приложение свернули или открыли заново.
+// - Каждая версия — своя копия файлов (bal-<метка>). Метку сюда и в index.html ставит tools/stamp.py, она одна и та же.
+// - Новая копия принимается только целиком и только если страница в ней — той же версии: сразу после выкладки серверы
+//   несколько минут отдают то новые файлы, то прежние. Не сошлось — работает прежняя копия, попробуем в следующий раз.
+// - Когда новая версия включена, странице об этом говорит событие controllerchange (src/js/95-boot.js).
+const BUILD = '2026-12-22·c7a6f37f';
+const CACHE = 'bal-' + BUILD;
+const FILES = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
-});
-
+async function load(cache, name) {
+  // метка в адресе — чтобы не получить прежний файл из кэша браузера или GitHub Pages
+  const r = await fetch(new Request(name + '?v=' + encodeURIComponent(BUILD), { cache: 'reload' }));
+  if (!r.ok) throw new Error(name + ': ' + r.status);
+  if (name === './') {
+    const text = await r.clone().text();
+    if (!text.includes('<meta name="app-build" content="' + BUILD + '">')) throw new Error('страница другой версии');
+  }
+  await cache.put(name, r);
+}
+async function install() {
+  try {
+    const cache = await caches.open(CACHE);
+    await Promise.all(FILES.map((f) => load(cache, f)));
+  } catch (e) {
+    await caches.delete(CACHE);
+    throw e;
+  }
+  await self.skipWaiting();
+}
+self.addEventListener('install', (e) => e.waitUntil(install()));
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
     .then((keys) => Promise.all(keys.filter((k) => k.startsWith('bal-') && k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+// страница спрашивает, какая версия лежит на устройстве
+self.addEventListener('message', (e) => { if (e.data === 'build' && e.ports[0]) e.ports[0].postMessage(BUILD); });
 
-// страница приложения — корень сайта; другой файл, открытый прямо по адресу, её копию подменять не должен
-const isApp = (url) => /\/(index\.html)?$/.test(url.pathname);
-function fromNetwork(req) {
-  return fetch(req).then((r) => {
-    if (r.ok && r.type === 'basic' && isApp(new URL(req.url))) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put('./', copy)); }
-    return r;
-  });
-}
-
+const fromCache = (name, req) => caches.open(CACHE).then((c) => c.match(name)).then((r) => r || fetch(req));
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== location.origin) return;
-  if (url.searchParams.has('upd')) return;
+  if (url.origin !== location.origin || url.searchParams.has('upd')) return; // ?upd= — проверка обновления из версий до 7-й
   if (req.mode === 'navigate') {
-    const net = fromNetwork(req);
-    e.respondWith(new Promise((resolve) => {
-      let done = false;
-      const fallback = () => caches.match('./').then((c) => { if (c && !done) { done = true; resolve(c); } });
-      const t = setTimeout(fallback, 4000);
-      net.then((r) => { clearTimeout(t); if (!done) { done = true; resolve(r); } })
-        .catch(() => { clearTimeout(t); caches.match('./').then((c) => { if (!done) { done = true; resolve(c || Response.error()); } }); });
-    }));
+    if (/\/(index\.html)?$/.test(url.pathname)) e.respondWith(fromCache('./', req)); // другой файл, открытый прямо по адресу, — из сети
     return;
   }
   const name = url.pathname.split('/').pop();
-  if (FILES.includes(name)) e.respondWith(caches.match(name).then((c) => c || fetch(req)));
+  if (FILES.includes(name)) e.respondWith(fromCache(name, req));
 });

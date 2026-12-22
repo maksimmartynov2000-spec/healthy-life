@@ -27,10 +27,12 @@ const Splash = (() => {
   // плашка: середина в точке (cx, cy)
   const chip = (cx, cy, t, html, cls) => '<div class="sp-at" style="' + xy(cx, cy) + '"><div class="sp-chip' + (cls ? ' ' + cls : '') + '"' + at(t) + '>' + html + '</div></div>';
   const emo = (e, name) => '<span class="emo">' + e + '</span>' + name;
-  // Луня: 3D-кадры kind (22-luna3d.js) поверх плоской; плоская — пока кадры грузятся или если не загрузились.
-  // Без движения стоит последний кадр (базовый вид сцены — последний кадр)
-  const bunny = (x, y, w, t, moods, kind) => '<div class="sp-bun" style="' + xy(x, y) + ';width:' + u(w) + ';height:' + u(w * 1.1) + '"' + at(t)
-    + ' data-moods="' + moods + '">' + l3dHtml(kind, 'idle', L3D[kind].n - 1) + '</div>';
+  // Мелли (21-zef.js): cx — середина, ice — где лёд, h — высота рамки, mood — картинка на случай, если 3D нет.
+  // Поле — во всю ширину экрана и выше сцены на 70: выезжает из-за края, спрыгивает сверху. Движения — play у сцены
+  const mel = (cx, ice, h, mood) => {
+    const w = h * FRAME.w / FRAME.h;
+    return '<div class="sp-ice" data-zefbox><div class="sp-mel" style="left:calc(50vw + ' + u(cx - SW / 2 - w / 2) + ');top:' + u(ice + 70 - h * (1 - FRAME.g / FRAME.h)) + ';width:' + u(w) + ';height:' + u(h) + '">' + Zef.html(mood) + '</div></div>';
+  };
   const gem = (name, cx, cy, s, t, color) => '<div class="sp-gem" style="' + xy(cx - s / 2, cy - s / 2) + ';width:' + u(s) + ';height:' + u(s) + ';color:' + color + '"' + at(t) + '>'
     + '<svg viewBox="0 0 24 24">' + (name === 'star' ? '<path d="M12 2.500l2.300 7.200 7.200 2.300-7.200 2.300L12 21.500l-2.300-7.200L2.500 12l7.200-2.300z"/>' : '<path d="M12 20.500s-8-4.900-8-10.900A4.600 4.600 0 0 1 12 6.800a4.600 4.600 0 0 1 8 2.800c0 6-8 10.900-8 10.900z"/>') + '</svg></div>';
   // стрелка: плавная дуга от (x1, y1) к (x2, y2), bend — насколько выгнута; сплошная, наконечник — по касательной
@@ -58,13 +60,13 @@ const Splash = (() => {
         + arrows([arrow(70, 66, 114, 122, 16, C[8], 1.6, 0.8), arrow(230, 66, 186, 122, -16, C[6], 3.8, 0.8)])
         + gem('star', 52, 176, 20, 5.4, '#FFE08A') + gem('star', 250, 150, 15, 5.7, '#FFE08A') + gem('star', 242, 222, 11, 6.0, '#FFE08A'),
     },
-    { // 2. Шкала: десять плашек от кораллового к мятному, огонёк доезжает до 8
+    { // 2. Шкала: десять плашек от кораллового к мятному, огонёк доезжает до 8; Мелли едет по краю карточки вместе с ним
       name: 'Шкала',
       html: () => {
-        const X0 = 16, PW = 23.2, ST = 27.2, Y = 128, PH = 46;
-        let s = '<div class="sp-card" style="' + xy(4, 66) + ';width:' + u(292) + ';height:' + u(126) + '" data-f="0.3"></div>'
-          + '<div class="sp-rh" style="' + xy(16, 80) + '" data-f="0.55">' + icon('food') + '<span>Питание</span></div>'
-          + '<div class="sp-rv" style="right:' + u(18) + ';top:' + u(82) + ';color:' + C[8] + '" data-p="5.0"><i>очень хорошо</i><b>8</b></div>';
+        const X0 = 16, PW = 23.2, ST = 27.2, Y = 192, PH = 46;
+        let s = mel(X0 + 7 * ST + PW / 2, 131, 122, 'joy') + '<div class="sp-card" style="' + xy(4, 130) + ';width:' + u(292) + ';height:' + u(126) + '" data-f="0.3"></div>'
+          + '<div class="sp-rh" style="' + xy(16, 144) + '" data-f="0.55">' + icon('food') + '<span>Питание</span></div>'
+          + '<div class="sp-rv" style="right:' + u(18) + ';top:' + u(146) + ';color:' + C[8] + '" data-p="5.0"><i>очень хорошо</i><b>8</b></div>';
         for (let i = 1; i <= 10; i++) {
           s += '<div class="sp-pl" style="' + xy(X0 + (i - 1) * ST, Y) + ';width:' + u(PW) + ';height:' + u(PH) + ';background:' + C[i] + '"' + at(0.9 + (i - 1) * 0.13) + '>' + i + '</div>';
         }
@@ -72,27 +74,28 @@ const Splash = (() => {
         s += '<div class="sp-pl cur" style="' + xy(X0 + 7 * ST, Y) + ';width:' + u(PW) + ';height:' + u(PH) + ';background:' + C[8] + '" data-cur="4.75">8</div>';
         // огонёк: стоит на восьмой плашке, приезжает с первой (сдвиг — в долях своей ширины, чтобы не зависеть от размера экрана)
         return s + '<div class="sp-touch" style="' + xy(X0 + 7 * ST + PW / 2 - 13, Y + PH / 2 - 13) + '" data-touch="' + (7 * ST / 26 * 100).toFixed(1) + '"></div>'
-          + gem('star', 246, 44, 18, 5.6, '#FFE08A') + gem('star', 274, 54, 11, 5.9, '#FFE08A');
+          + gem('star', 268, 40, 18, 5.6, '#FFE08A') + gem('star', 284, 70, 11, 5.9, '#FFE08A');
       },
+      // спрыгнула на край карточки у единицы, проехала с огоньком до восьми и закружилась
+      play: [[0.7, 'ride', { dist: 7 * 27.2 / (122 / FRAME.h) }], [5.3, 'spin'], [8.4, 'wave']],
     },
-    { // 3. Неделя: кружки закрашиваются по дням, после седьмого Луня прыгает
+    { // 3. Неделя: Мелли выезжает, кружки закрашиваются по дням, после седьмого — прыжок в два оборота
       name: 'Неделя',
       html: () => WD.map((w, i) => '<div class="sp-wd" style="' + xy(WX(i) - 16, 34) + '" data-f="' + (0.3 + i * 0.06) + '">' + w + '</div>').join('')
         + week(74, 0.3, [[8, 6], [7, 0], [9, 8], [6, 5], [8, 7], [9, 0], [10, 9]], 1.0, 0.5, 0.22)
-        + bunny(94, 114, 112, 0.5, '4.7:happy', 'hop')
-        + gem('star', 150, 14, 22, 4.8, '#FFE08A'),
-      // стоит, моргает, после седьмого кружка — радуется и прыгает (уши отстают), звёздочки
-      l3d: (a) => [[0, 0]].concat(l3dRun(2.3, a.blink[0], a.blink[1]), l3dRun(4.7, a.act, a.n - 1)),
+        + mel(150, 238, 158, 'joy')
+        + gem('star', 150, 14, 22, 5.9, '#FFE08A'),
+      roof: 2.32, // выше — уже кружки недели
+      play: [[0.5, 'enter'], [4.5, 'axel'], [8.2, 'wave']],
     },
-    { // 4. День отдыха: луна, Луня спит, правая половинка — сиреневая
+    { // 4. День отдыха: луна, Мелли зевает и засыпает, правая половинка — сиреневая
       name: 'День отдыха',
       html: () => '<div class="sp-moon" style="' + xy(34, 18) + '" data-rise="0.6">' + icon('moon') + '</div>'
-        + bunny(12, 108, 120, 0.3, '2.5:sleep', 'sleep')
+        + mel(74, 240, 168, 'sleep')
         + day(222, 118, 88, 0.5, [C[9], 3.3], [REST, 5.4])
         + chip(222, 218, 4.1, icon('moon') + 'День отдыха', 'rest')
         + arrows([arrow(246, 197, 244, 168, 0, REST, 4.7, 0.6)]),
-      // моргает, глаза слипаются, клюёт носом — к 2,5 с засыпает: уши опускаются, «z z Z»
-      l3d: (a) => [[0, 0]].concat(l3dRun(2.5 - a.act / L3D_FPS, 0, a.n - 1)),
+      play: [[0.4, 'enter'], [2.4, 'yawn'], [4.3, 'mood:sleep']],
     },
     { // 5. Что влияло: факторы — стрелками к кружку дня, потом он закрашивается
       name: 'Что влияло',
@@ -102,19 +105,18 @@ const Splash = (() => {
         + chip(150, 236, 3.9, emo('💼', 'Много работы'))
         + arrows([arrow(74, 62, 112, 110, 12, LILAC, 1.5, 0.7), arrow(238, 62, 190, 110, -12, LILAC, 3.0, 0.7), arrow(150, 214, 150, 190, 0, LILAC, 4.5, 0.6)]),
     },
-    { // 6. Один день не решает: шесть зелёных кружков и один коралловый — Луня обнимает
+    { // 6. Один день не решает: шесть зелёных кружков и один коралловый — Мелли обнимает
       name: 'Один день не решает',
       html: () => week(52, 0.3, [[8, 7], [9, 8], [8, 0], [2, 1], [9, 8], [8, 9], [9, 10]], 0.9, 0.3, 0.1)
         + gem('heart', 150, 17, 22, 3.4, '#FF9EC4')
-        + bunny(8, 106, 112, 0.5, '3.5:love', 'hug')
+        + mel(66, 238, 160, 'love')
         + '<div class="sp-say" style="' + xy(128, 140) + '" data-say="4.3">Один день<br>ничего не решает</div>',
-      // стоит, моргает; к коралловому кружку — улыбается и обнимает лапками, уши в стороны, покачивается
-      l3d: (a) => [[0, 0]].concat(l3dRun(1.9, a.blink[0], a.blink[1]), l3dRun(3.5, a.act, a.n - 1)),
+      play: [[0.5, 'enter'], [3.4, 'mood:love'], [3.4, 'hug'], [7.6, 'comfort']],
     },
   ];
 
   // ---------- анимация ----------
-  let anims = [], moods = [], moodTimers = [];
+  let anims = [];
   // frames: [[секунда, вид, плавность до следующего]]; последний кадр — конечный вид, он же ставится стилем
   function track(node, frames) {
     const last = frames[frames.length - 1], T = last[0];
@@ -149,14 +151,6 @@ const Splash = (() => {
       track(n, [[t, { opacity: 0, strokeDashoffset: L }], [t + 0.01, { opacity: 1, strokeDashoffset: L }, 'cubic-bezier(.45, .05, .35, 1)'], [t + dur, { opacity: 1, strokeDashoffset: 0 }]]);
     }
     for (const n of $$('[data-h]', stage)) { const t = +n.dataset.h; track(n, [[t - 0.06, { opacity: 0 }], [t + 0.1, { opacity: 1 }]]); }
-    // настроение зайчика по секундам
-    for (const n of $$('[data-moods]', stage)) {
-      for (const part of n.dataset.moods.split(',')) { const [t, m] = part.split(':'); moods.push({ svg: $('.bunny', n), t: +t * 1000, mood: m }); }
-    }
-    for (const m of moods) {
-      if (still) m.svg.setAttribute('class', 'bunny ' + m.mood + ' still');
-      else moodTimers.push(setTimeout(() => m.svg.setAttribute('class', 'bunny ' + m.mood), m.t));
-    }
     // название и подпись
     if (!still) fade($('.sp-foot', el), 0.15); // название, подпись и полоса — одним блоком
   }
@@ -179,16 +173,15 @@ const Splash = (() => {
   }
 
   // ---------- запуск и конец ----------
-  let done = off, ready = false, can = false, after = [], scene = 0, seekAt = null;
+  let done = off, ready = false, can = false, after = [], scene = 0, ice = null; // ice — поле Мелли, пока она на заставке
   const t0 = Date.now();
   function finish() {
     if (done) return;
     done = true;
     window.removeEventListener('resize', layout);
     document.removeEventListener('keydown', onKey, true);
-    for (const t of moodTimers) clearTimeout(t);
     el.classList.add('out');
-    setTimeout(() => { el.remove(); anims = []; }, still ? 0 : 480);
+    setTimeout(() => { if (ice) Zef.drop($('.zef', ice)); ice = null; el.remove(); anims = []; }, still ? 0 : 480);
     const list = after; after = [];
     for (const fn of list) { try { fn(); } catch (e) { /* не мешаем запуску */ } }
   }
@@ -204,6 +197,13 @@ const Splash = (() => {
     if (done) return;
     e.stopPropagation();
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (can) finish(); }
+  }
+  // время Мелли — то же, что у сцены
+  function melStart() {
+    const S = SCENES[scene - 1];
+    if (!Zef.mount($('.zef', ice), { mood: 'idle', idle: false, t0, roof: S.roof })) return false;
+    Zef.script(S.play);
+    return true;
   }
   if (off) {
     if (el) el.remove();
@@ -221,17 +221,10 @@ const Splash = (() => {
     $('.sp-stage', el).innerHTML = SCENES[scene - 1].html();
     layout();
     animate($('.sp-stage', el));
-    // 3D-Луня: когда кадры загрузились — по расписанию сцены, на тех же часах, что и вся сцена
-    const b3 = $('.sp-bun .l3d', el);
-    if (b3) {
-      l3dMount(b3).then((e) => {
-        const im = e && $('img', e);
-        if (!im || done || still || typeof im.animate !== 'function') return;
-        const an = l3dAnim(e, SCENES[scene - 1].l3d(L3D[e.dataset.l3d]), MS / 1000, 'both');
-        an.currentTime = Math.min(MS, Date.now() - t0);
-        if (seekAt != null) { an.pause(); an.currentTime = seekAt; }
-        anims.push(an);
-      });
+    ice = $('.sp-ice', el);
+    if (ice) {
+      const fb = () => { if (ice && !ice.classList.contains('live')) ice.classList.add('fb'); };
+      if (!melStart()) fb(); else setTimeout(fb, 3000); // нет 3D или телефон долго собирает — картинка
     }
     window.addEventListener('resize', layout);
     el.addEventListener('click', () => { if (can) finish(); });
@@ -242,15 +235,17 @@ const Splash = (() => {
     get on() { return !done; },
     get can() { return can; },
     get scene() { return scene; },
+    get pet() { return !!ice; },
     names: SCENES.map((s) => s.name),
     ready() { ready = true; },
     after(fn) { if (done) fn(); else after.push(fn); },
     finish,
     // для проверок: остановить сцену на нужной миллисекунде
     seek(ms) {
-      seekAt = ms;
-      for (const t of moodTimers) clearTimeout(t);
-      for (const m of moods) m.svg.setAttribute('class', 'bunny ' + (m.t <= ms ? m.mood : 'idle'));
+      if (ice && !still) {
+        if (Zef.stats().T > ms / 1000 || !Zef.held) melStart();
+        Zef.seek(ms / 1000);
+      }
       for (const a of el.getAnimations({ subtree: true })) { try { a.pause(); a.currentTime = ms; } catch (e) { /* уже кончилась */ } }
     },
   };

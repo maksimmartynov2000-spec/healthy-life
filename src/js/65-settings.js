@@ -2,17 +2,16 @@
 const VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '';
 
 // ---------- первый экран ----------
-SCREENS.intro = () => '<div class="intro"><div class="intro-pet" data-a="intro-pet">' + l3dHtml('wave', 'joy') + '</div>'
+SCREENS.intro = () => '<div class="intro" data-zefbox><div class="intro-pet" data-a="intro-pet" data-zpet>' + Zef.html('joy') + '</div>'
   + '<h1>Привет! Я ' + esc(DOC.pet.name) + '</h1>'
   + '<p class="lead">Давай отмечать питание и спорт вместе — по-честному и без упрёков. Каждый день — две оценки и то, что на него повлияло.</p>'
   + '<button type="button" class="btn pri wide" data-a="start">Начать</button></div>';
-// Луня машет лапкой, когда приветствие стало видно (после заставки); касание — помашет ещё раз
+// Мелли выезжает из-за края и машет, когда приветствие стало видно (после заставки); касание — ещё что-нибудь
 function introMounted() {
-  l3dMount($('.intro .l3d')).then((el) => {
-    if (el) Splash.after(() => setTimeout(() => { if (el.isConnected && !el._an) l3dPlay(el, 1); }, 450));
-  });
+  if (!Splash.pet) Zef.mount($('.intro .zef'), { mood: 'joy' });
 }
-ACT['intro-pet'] = () => { const el = $('.intro .l3d'); if (el && !el._an) l3dPlay(el, 1); };
+function introHello() { if (Zef.at === $('.intro .zef')) Zef.script([[0, 'enter'], [2.05, 'wave']], true); }
+ACT['intro-pet'] = () => { if (!Zef.act) Zef.play(Math.random() < 0.6 ? 'wave' : 'spin'); };
 ACT.start = () => {
   store.set('started', 1);
   keepStorage();
@@ -28,8 +27,8 @@ SCREENS.set = () => {
   const n = Core.factors(DOC).length, days = Core.ratedCount(DOC);
   const row = (a, ic, title, val) => '<button type="button" class="frow" data-a="' + a + '">' + icon(ic, 'fi') + '<span class="lab">' + title + '</span><span class="val">' + (val || '') + '</span>' + icon('chevR', 'go') + '</button>';
   return '<header class="top"><div class="top-t"><h1>Настройки</h1></div></header>'
-    + '<div class="set-wrap"><button type="button" class="card pet-card" data-a="pet-name"><span class="pet-ava">' + bunnySvg('joy still') + '</span>'
-    + '<span class="pet-t"><b>' + esc(DOC.pet.name) + '</b><small>' + (days ? 'Вместе отмечено: ' + days + ' ' + Core.plural(days, ['день', 'дня', 'дней']) : 'Твой лунный зайчик') + '</small></span>' + icon('pencil', 'go') + '</button>'
+    + '<div class="set-wrap"><button type="button" class="card pet-card" data-a="pet-name" data-zefbox><span class="pet-ava">' + Zef.html('joy') + '</span>'
+    + '<span class="pet-t"><b>' + esc(DOC.pet.name) + '</b><small>' + (days ? 'Вместе отмечено: ' + days + ' ' + Core.plural(days, ['день', 'дня', 'дней']) : 'Маршмеллоу на коньках') + '</small></span>' + icon('pencil', 'go') + '</button>'
     + '<div class="card list">' + row('fx-manage', 'tag', 'Факторы', n ? String(n) : 'нет')
     + '<label class="frow">' + icon('heart', 'fi') + '<span class="lab">Поздравления и поддержка</span>' + fSwitch(!!DOC.set.cheer, 'data-set="cheer" aria-label="Поздравления и поддержка"') + '</label>'
     + row('how', 'info', 'Как это устроено') + '</div>'
@@ -40,6 +39,7 @@ SCREENS.set = () => {
     + '<p class="ver">Balance · версия ' + esc(VERSION) + '</p></div>'
     + '<input type="file" id="file" accept=".json,application/json" hidden>';
 };
+AFTER.push(() => { if (TAB === 'set') Zef.mount($('.pet-card .zef'), { mood: 'joy', keep: true }); });
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset && t.dataset.set === 'cheer') { setCheer(t.checked); return; }
@@ -80,11 +80,13 @@ function importPreview(doc, title) {
 ACT['pet-name'] = () => {
   ACT['pet-save'] = () => { sheetKeep(); const f = SHEETS[SHEETS.length - 1].form; setPetName(f.name); closeSheet(); refresh(); };
   openSheet({
-    title: 'Как зовут зайчика',
+    title: 'Как её зовут',
     form: { name: DOC.pet.name },
-    body: (f) => '<div class="pet-big">' + bunnySvg('joy') + '</div>' + fInput('name', f.name, Core.PET, 'maxlength="20" data-enter="pet-save" aria-label="Имя"'),
+    body: (f) => '<div class="pet-big" data-zefbox data-zpet data-a="intro-pet">' + Zef.html('joy') + '</div>' + fInput('name', f.name, Core.PET, 'maxlength="20" data-enter="pet-save" aria-label="Имя"'),
     foot: () => '<button type="button" class="btn wide pri" data-a="pet-save">Готово</button>',
+    onClose: () => Zef.drop($('.pet-big .zef')),
   });
+  Zef.mount($('.pet-big .zef'), { mood: 'joy', act: 'enter' });
 };
 
 // ---------- как это устроено ----------

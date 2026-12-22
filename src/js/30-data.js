@@ -101,7 +101,7 @@ function ensureGroup(doc, name) {
 // Фактор с таким названием раньше убирали — возвращается он сам, вместе с отметками в прошлых днях.
 // o.ready — готовый фактор: значок, группа и «сила», если их меняли, остаются прежними.
 function addFactor(o) {
-  const old = Object.values(DOC.factors).filter((f) => f.d && norm(f.name) === norm(o.name)).sort((a, b) => b.u - a.u)[0];
+  const old = Object.values(DOC.factors).filter((f) => f.d && !f.to && norm(f.name) === norm(o.name)).sort((a, b) => b.u - a.u)[0];
   if (old) {
     const g = DOC.groups[old.g];
     saveFactor(old.id, o.ready ? { name: old.name, emo: old.emo, k: old.k, group: !old.g ? '' : g && !g.d ? g.name : o.group } : o);
@@ -117,10 +117,8 @@ function saveFactor(id, o) {
   mutate((doc) => {
     const f = doc.factors[id];
     if (!f) return;
-    const was = f.k;
-    if (f.d) { delete f.d; f.o = Core.nextOrder(doc.factors); }
+    if (f.d) { delete f.d; delete f.to; f.o = Core.nextOrder(doc.factors); }
     f.name = o.name.trim().slice(0, 40); f.emo = Core.firstGlyph(o.emo); f.g = ensureGroup(doc, o.group); f.k = o.k === 'lv' ? 'lv' : 'yn'; f.u = Date.now();
-    if (was === 'lv' && f.k === 'yn') for (const x of Object.values(doc.days)) if (x.f[id] > 1) { x.f[id] = 1; x.u = Date.now(); }
   });
 }
 function removeFactor(id) {
@@ -153,12 +151,19 @@ function setCheer(on) {
 }
 
 // ---------- фразы без повторов ----------
-function phrase(kind) {
+// other — оценка не за сегодня: фразы со словами «сегодня» и «завтра» пропускаем (остаются в мешке на другой раз).
+const DAY_WORD = /сегодня|завтра/i;
+function phrase(kind, other) {
   const list = PHRASES[kind];
   if (!list || !list.length) return '';
   const bags = store.get('bags', {});
   const bag = bags[kind] && typeof bags[kind] === 'object' ? bags[kind] : {};
-  const i = Core.draw(bag, list.length);
+  let i = Core.draw(bag, list.length);
+  if (other) {
+    const back = [];
+    for (let k = 0; k < list.length * 2 && DAY_WORD.test(list[i]); k++) { back.push(i); i = Core.draw(bag, list.length); }
+    for (const x of back) if (x !== i && !bag.left.includes(x)) bag.left.unshift(x);
+  }
   bags[kind] = bag;
   store.set('bags', bags);
   return list[i].replace('{name}', DOC.pet.name);
@@ -177,7 +182,9 @@ function exportFile() {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast('Копия сохранена в файл');
   };
-  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+  // на компьютере — сразу файл: в меню «Поделиться» на Mac нет «Сохранить на диск»
+  const desktop = !navigator.maxTouchPoints && window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches;
+  if (!desktop && file && navigator.canShare && navigator.canShare({ files: [file] })) {
     // AbortError — сама закрыла окно «Поделиться»; другая ошибка — окно не открылось, сохраняем обычным файлом
     navigator.share({ files: [file], title: 'Balance — копия записей' }).catch((e) => { if (!e || e.name !== 'AbortError') download(); });
     return;

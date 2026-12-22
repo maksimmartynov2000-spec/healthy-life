@@ -60,7 +60,7 @@ const Core = (() => {
   const ID_RE = /^[A-Za-z0-9]{4,20}$/;
   const str = (s, n) => (typeof s === 'string' ? s.replace(/[\u0000-\u0008\u000B-\u001F]/g, '').slice(0, n) : '');
   const num = (n) => (typeof n === 'number' && isFinite(n) ? n : 0);
-  const PET = 'Луня';
+  const PET = 'Мелли', PET_OLD = 'Луня'; // до версии 7 здесь был зайчик Луня: имя, которое не меняли, меняется вместе с персонажем
   const blank = () => ({ v: 1, pet: { name: PET, u: 0 }, set: { cheer: 1, u: 0 }, groups: {}, factors: {}, days: {} });
   // первый знак целиком (эмодзи бывают из нескольких кодов)
   function firstGlyph(s) {
@@ -77,6 +77,7 @@ const Core = (() => {
     if (!doc || typeof doc !== 'object') return out;
     const pet = doc.pet && typeof doc.pet === 'object' ? doc.pet : {};
     out.pet = { name: str(pet.name, 20).trim() || PET, u: num(pet.u) };
+    if (out.pet.name === PET_OLD) out.pet.name = PET;
     const set = doc.set && typeof doc.set === 'object' ? doc.set : {};
     out.set = { cheer: set.cheer === 0 || set.cheer === false ? 0 : 1, u: num(set.u) };
     for (const [id, g] of Object.entries(doc.groups && typeof doc.groups === 'object' ? doc.groups : {})) {
@@ -85,6 +86,7 @@ const Core = (() => {
       if (!name) continue;
       const x = { id, name, o: num(g.o), u: num(g.u) };
       if (g.d) x.d = 1;
+      if (g.d && ID_RE.test(g.to) && g.to !== id) x.to = g.to;
       out.groups[id] = x;
     }
     for (const [id, f] of Object.entries(doc.factors && typeof doc.factors === 'object' ? doc.factors : {})) {
@@ -93,6 +95,7 @@ const Core = (() => {
       if (!name) continue;
       const x = { id, name, emo: firstGlyph(f.emo), g: typeof f.g === 'string' && out.groups[f.g] ? f.g : '', k: f.k === 'lv' ? 'lv' : 'yn', o: num(f.o), u: num(f.u) };
       if (f.d) x.d = 1;
+      if (f.d && ID_RE.test(f.to) && f.to !== id) x.to = f.to;
       out.factors[id] = x;
     }
     for (const [d, x] of Object.entries(doc.days && typeof doc.days === 'object' ? doc.days : {})) {
@@ -100,10 +103,10 @@ const Core = (() => {
       const y = { food: score(x.food), sport: score(x.sport), rest: x.rest ? 1 : 0, f: {}, note: str(x.note, 2000), u: num(x.u) };
       if (y.rest) y.sport = 0; // день отдыха — без оценки спорта
       for (const [id, lv] of Object.entries(x.f && typeof x.f === 'object' ? x.f : {})) {
-        const f = out.factors[id];
-        if (!f) continue;
+        if (!out.factors[id]) continue;
+        // у фактора «было / не было» силу 1–3 не стираем: вернут «силу» — она на месте
         const n = Number.isInteger(lv) && lv >= 1 && lv <= 3 ? lv : lv ? 1 : 0;
-        if (n) y.f[id] = f.k === 'lv' ? n : 1;
+        if (n) y.f[id] = n;
       }
       out.days[d] = y;
     }
@@ -121,7 +124,30 @@ const Core = (() => {
         out[key][id] = !x ? y : !y ? x : y.u > x.u ? y : x;
       }
     }
-    return clean(out);
+    return joinSame(clean(out));
+  }
+  // На двух устройствах завели фактор (или группу) с одним и тем же названием — после объединения он один:
+  // остаётся запись с меньшим номером, название и вид — из более поздней правки; вторая убрана и помнит, куда влита (to),
+  // её отметки в днях переходят к первой. От порядка объединения итог не зависит.
+  const same = (s) => String(s || '').trim().toLowerCase().replace(/ё/g, 'е');
+  function joinSame(doc) {
+    for (const key of ['groups', 'factors']) {
+      const by = new Map(), all = doc[key];
+      for (const x of Object.values(all)) if (!x.d) { const n = same(x.name); if (!by.has(n)) by.set(n, []); by.get(n).push(x); }
+      for (const list of by.values()) {
+        if (list.length < 2) continue;
+        list.sort((a, b) => (a.id < b.id ? -1 : 1));
+        const id = list[0].id, last = list.reduce((m, x) => (x.u > m.u ? x : m)), o = Math.min(...list.map((x) => x.o));
+        for (const x of list.slice(1)) all[x.id] = Object.assign({}, x, { d: 1, to: id, u: x.u + 1 });
+        all[id] = Object.assign({}, last, { id, o });
+      }
+      const go = (id) => { for (let i = 0; i < 8 && all[id] && all[id].to && all[all[id].to]; i++) id = all[id].to; return id; };
+      if (key === 'groups') { for (const f of Object.values(doc.factors)) if (f.g) f.g = go(f.g); continue; }
+      for (const x of Object.values(doc.days)) {
+        for (const id of Object.keys(x.f)) { const t = go(id); if (t !== id) { x.f[t] = Math.max(x.f[t] || 0, x.f[id]); delete x.f[id]; } }
+      }
+    }
+    return doc;
   }
   // Что изменится, если влить копию inc в журнал cur (для показа перед восстановлением).
   function mergeStats(cur, inc) {
@@ -139,7 +165,7 @@ const Core = (() => {
     for (const f of Object.values(inc.factors)) {
       if (f.d) continue;
       st.factors++;
-      if (!cur.factors[f.id]) st.newFactors++;
+      if (!cur.factors[f.id] && !Object.values(cur.factors).some((x) => !x.d && same(x.name) === same(f.name))) st.newFactors++;
     }
     return st;
   }

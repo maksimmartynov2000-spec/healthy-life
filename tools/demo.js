@@ -4,7 +4,7 @@ module.exports = function demo(n, todayMs, opt) {
   let seed = 7;
   const r = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const pad = (x) => String(x).padStart(2, '0');
-  const doc = { v: 1, pet: { name: 'Луня', u: 1 }, set: { cheer: 1, u: 1 }, groups: {}, factors: {}, days: {} };
+  const doc = { v: 1, pet: { name: 'Мелли', u: 1 }, set: { cheer: 1, u: 1 }, groups: {}, factors: {}, days: {} };
   if (!opt.bare) {
     const G = [['gSleep01', 'Сон'], ['gFeel001', 'Самочувствие'], ['gLife001', 'Жизнь']];
     G.forEach(([id, name], i) => { doc.groups[id] = { id, name, o: i + 1, u: 1 }; });
