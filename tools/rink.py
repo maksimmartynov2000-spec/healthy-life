@@ -33,6 +33,8 @@ def fir(x, y, w, h, tiers=3):
     tree += f'M{x - w * .06:.1f} {y - h * .1:.1f}h{w * .12:.1f}v{h * .1:.1f}h{-w * .12:.1f}z'
     return tree, snow
 
+EDGE = 2  # пустая полоска снизу у каждой плитки: при дробном масштабе нижний край «заворачивается» наверх и виден чёрточками
+
 def forest(W, H, trees, ink, white, op, wop):
     t = s = ''
     for x, w, h in trees:
@@ -40,14 +42,14 @@ def forest(W, H, trees, ink, white, op, wop):
             if x + dx + w / 2 > 0 and x + dx - w / 2 < W:
                 a, b = fir(x + dx, H, w, h)
                 t += a; s += b
-    return svg(W, H, f'<path d="{t}" fill="{ink}" fill-opacity="{op}" stroke="{ink}" stroke-opacity="{op}" stroke-width="0"/><path d="{s}" fill="{white}" fill-opacity="{wop}"/>')
+    return svg(W, H + EDGE, f'<path d="{t}" fill="{ink}" fill-opacity="{op}" stroke="{ink}" stroke-opacity="{op}" stroke-width="0"/><path d="{s}" fill="{white}" fill-opacity="{wop}"/>')
 
 NEAR = forest(214, 92, [(20, 52, 84), (70, 36, 56), (112, 58, 92), (158, 38, 60), (190, 44, 70)], '#22124F', '#D9CCFF', 1, .72)
 FAR = forest(150, 60, [(14, 32, 48), (44, 26, 36), (74, 36, 58), (104, 26, 40), (132, 32, 52)], '#4B3596', '#CDBDFF', 1, .42)
 
 # бортик катка: доски, снег по верху
 FW = 72
-FENCE = svg(FW, 24, '<path d="M0 6h72v18H0z" fill="#5A41AE"/><path d="M0 6h72v3H0z" fill="#3E2B86" fill-opacity=".55"/><path d="M0 17h72v7H0z" fill="#E0527E"/>'
+FENCE = svg(FW, 24 + EDGE, '<path d="M0 6h72v18H0z" fill="#5A41AE"/><path d="M0 6h72v3H0z" fill="#3E2B86" fill-opacity=".55"/><path d="M0 17h72v7H0z" fill="#E0527E"/>'
             '<path d="M35 6h2v11h-2z" fill="#3E2B86" fill-opacity=".6"/>'
             '<path d="M0 7.500V3.400Q9 1 18 3.200T36 2.600 54 3.300 72 3.400V7.500Q60 9.200 48 7.300T24 8 0 7.500z" fill="#F1EAFF"/>')
 
@@ -63,7 +65,7 @@ LAMPS = svg(G, 32, f'<path d="M0 2Q{G / 2} {2 + 34} {G} 2" fill="none" stroke="#
 def glow(idx, r):
     return ', '.join(f'radial-gradient(circle {r}px at {LX[i]}px {wire(LX[i]) + 6.3:.1f}px, {COL[i]}D9 0, {COL[i]}59 30%, {COL[i]}00 100%)' for i in idx)
 
-OUT = f'''.rink {{ background: {url(FENCE)} 0 calc(100% - var(--ice) + 3px) / {FW}px 24px repeat-x, {url(NEAR)} -34px calc(100% - var(--ice) - 9px) / 214px 92px repeat-x, {url(FAR)} 20px calc(100% - var(--ice) - 14px) / 150px 60px repeat-x; }}
+OUT = f'''.rink {{ background: {url(FENCE)} 0 calc(100% - var(--ice) + {3 + EDGE}px) / {FW}px {24 + EDGE}px repeat-x, {url(NEAR)} -34px calc(100% - var(--ice) - {9 - EDGE}px) / 214px {92 + EDGE}px repeat-x, {url(FAR)} 20px calc(100% - var(--ice) - {14 - EDGE}px) / 150px {60 + EDGE}px repeat-x; }}
 .rink .gl {{ bottom: auto; height: 32px; background: {url(LAMPS)} -18px 0 / {G}px 32px repeat-x; }}
 .rink .lm {{ bottom: auto; height: 56px; background-size: {G}px 56px; background-position: -18px 0; background-repeat: repeat-x; }}
 .rink .lm.a {{ background-image: {glow([0, 2, 4], 20)}; }}
