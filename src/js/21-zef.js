@@ -310,7 +310,7 @@ void main(){
 }`;
 
   // ---------- видеочип ----------
-  let gl = null, cv = null, dead = false, lost = false, G = null;
+  let gl = null, cv = null, dead = false, lost = false, G = null, hot = false, maxPx = 1300000; // hot — первый рисунок уже был, дальше кадры ровные; maxPx — сколько точек рисовать (подбирается под телефон)
   const TAILN = 13, TAILM = 10; // сетка концов шарфа: колец и точек в кольце
   function compile() {
     const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
@@ -365,7 +365,7 @@ void main(){
     } catch (e) { dead = true; gl = null; return false; }
     // телефон забрал видеочип (свернули надолго): остаётся картинка; вернул — собираем заново
     cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; if (host) { host.live = false; host.box.classList.remove('live'); } });
-    cv.addEventListener('webglcontextrestored', () => { lost = false; try { compile(); kick(); } catch (e) { dead = true; } });
+    cv.addEventListener('webglcontextrestored', () => { lost = false; hot = false; try { compile(); kick(); } catch (e) { dead = true; } });
     return true;
   }
 
@@ -376,7 +376,7 @@ void main(){
   // eo, ej, es — глаза открыты / радостные / закрыты; mc, mo, oo — улыбка, рот открыт, «о»; ck — румянец; lx, ly — взгляд; zoom — ближе
   const REST_POSE = { x: 0, y: 0, z: 0, ry: 0, roll: 0, pitch: 0, sq: 0, bx: 0, bz: 0, tw: 0, lr: 0.8, lf: 0.06, rr: 0.8, rf: 0.06, hug: 0,
     f1x: 0, f1y: 0, f1z: 0, f1a: -0.62, f1p: 0, f2x: 0, f2y: 0, f2z: 0, f2a: 0.62, f2p: 0,
-    eo: 1, ej: 0, es: 0, mc: 0.8, mo: 0, oo: 0, ck: 0.62, lx: 0, ly: 0, zoom: 1 };
+    eo: 1, ej: 0, es: 0, mc: 0.8, mo: 0, oo: 0, ck: 0.62, lx: 0, ly: 0, zoom: 1, al: 1 }; // al — видна ли (проявляется)
   const MOODS = {
     idle: {},
     joy: { eo: 0, ej: 1, mc: 1.15, ck: 0.95, lr: 1.0, rr: 1.0 },
@@ -533,7 +533,7 @@ void main(){
     ride: { d: 4.6, f(t, P, o) {
       const D = o.dist || 2, g = Math.pow(clamp((t - 2.45) / 1.55, 0, 1), 0.86), b = g * g * (3 - 2 * g);
       P.x += -D + D * b;
-      P.y += t < 0.42 ? 3 * (1 - (t / 0.42) * (t / 0.42)) : 0; // спрыгнула сверху
+      P.y += t < 0.42 ? 1.6 * (1 - (t / 0.42) * (t / 0.42)) : 0; P.al *= S(t, 0, 0.13); // спрыгнула сверху: проявляется в прыжке, поле её не обрезает
       P.ry += 0.95 * bump(t, 2.2, 2.55, 3.7, 4.05);
       arms(P, bump(t, 0, 0.05, 0.4, 0.75), 2.2, 0);
       stroke(P, t * 7.5, bump(t, 2.4, 2.65, 3.5, 3.9), 1);
@@ -640,6 +640,11 @@ void main(){
     camZ += ((h ? Math.min(1, room / (2.42 + h)) : 1) - camZ) * (1 - Math.exp(-dt * 9));
     // инерция: ускорение фигуры гнёт и сжимает мягкое тело
     let lift = 0;
+    if (prev && (Math.abs(P.x - prev.x) > 0.35 || Math.abs(P.y - prev.y) > 0.6)) { // появилась в другом месте (выезд из-за края): переносим и шарф, без рывка
+      const dx = P.x - prev.x, dy = P.y - prev.y, dz = P.z - prev.z;
+      if (tails) for (const t of tails) for (const n of t.q) for (const v of [n.p, n.o]) { v[0] += dx; v[1] += dy; v[2] += dz; }
+      prev = { vx: 0, vy: 0, vz: 0, w: 0, x: P.x, y: P.y, z: P.z, ry: P.ry };
+    }
     if (prev) {
       const vx = (P.x - prev.x) / dt, vy = (P.y - prev.y) / dt, vz = (P.z - prev.z) / dt, w = (P.ry - prev.ry) / dt;
       const ax = clamp((vx - prev.vx) / dt, -40, 40), ay = clamp((vy - prev.vy) / dt, -60, 90), az = clamp((vz - prev.vz) / dt, -40, 40), aw = clamp((w - prev.w) / dt, -160, 160);
@@ -741,8 +746,11 @@ void main(){
     return m;
   }
   const ID = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-  function draw() {
+  // ещё не выехала: до первого движения сцены её не видно
+  const unseen = () => !!host.o.hide || (!!act && act.k === 'enter' && T <= act.at);
+  function draw(full) {
     if (!host || lost || dead || !uniforms()) return false;
+    if (hot && !full && unseen()) { gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); return true; }
     const u = G.u, cam = camera(host);
     gl.viewport(0, 0, cv.width, cv.height);
     gl.clearColor(0, 0, 0, 0); gl.clearDepth(1);
@@ -757,7 +765,7 @@ void main(){
     gl.uniform4f(u.uF1, clamp(P.eo, 0, 1.2), clamp(P.ej, 0, 1), clamp(P.es, 0, 1), 0);
     gl.uniform4f(u.uF2, P.mc, clamp(P.mo, 0, 1), clamp(P.oo, 0, 1.6), 0);
     gl.uniform4f(u.uF3, P.lx, P.ly, clamp(P.ck, 0, 1), 0);
-    gl.uniform1f(u.uAlpha, 1); gl.uniform1f(u.uRd, clamp((host.H - host.oy) / host.px, 0.2, 0.95));
+    gl.uniform1f(u.uAlpha, clamp(P.al, 0, 1)); gl.uniform1f(u.uRd, clamp((host.H - host.oy) / host.px, 0.2, 0.95));
     tailMesh();
     gl.bindBuffer(gl.ARRAY_BUFFER, G.tail.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, G.tailV);
     const bodyM = new Float32Array(RM), hp = mul(RM, [0, HIP, 0]);
@@ -777,8 +785,9 @@ void main(){
       gl.uniform1i(u.uMode, 4); gl.uniformMatrix4fv(u.uM, false, ID); geo(G.tail);
     }
     const snow = host.o.snow || 0;
-    if (parts.length || snow) {
+    if (parts.length || snow || !hot) {
       const V = G.pv; let n = 0;
+      if (!hot) { V.set([0, 1, 0, 0.1, 0, 0, 0, 0], 0); n = 1; } // невидимая снежинка: чтобы и эта программа собралась заранее
       for (let i = 0; i < snow; i++) { // редкий снег: положение — от времени, поэтому ничего не копится
         const a = i * 0.618 % 1, b = i * 0.381 % 1, v = 0.07 + 0.05 * b, f = (T * v + b * 7) % 1, wd = host.W / host.px, ht = host.oy / host.px;
         V.set([-host.ox / host.px + (a * wd + 0.12 * Math.sin(T * 0.6 + i * 2.1) + wd) % wd, ht * (1 - f), 0.25, 0.022 + 0.024 * b, 0, 0.55 * S(T, 0, 1.6) * Math.min(1, f * 8, (1 - f) * 8), 0, 0], n * 8); n++;
@@ -796,7 +805,22 @@ void main(){
       }
     }
     gl.bindVertexArray(null);
+    if (!hot) { // самый первый рисунок телефон собирает дольше всего: дожидаемся его здесь, пока ничего не движется
+      const px = new Uint8Array(4), done = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      done(); hot = true;
+      if (!window.__noFit) fit(done);
+      if (unseen()) gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    }
     return true;
+  }
+  // успевает ли телефон: кадр должен рисоваться не дольше FIT_MS, иначе рисуем меньше точек — заметна не мягкость, а рывки
+  const FIT_MS = 9;
+  function fit(done) {
+    let t = 1e9;
+    for (let i = 0; i < 3 && t > FIT_MS; i++) { const a = performance.now(); draw(true); done(); t = Math.min(t, performance.now() - a); }
+    if (t <= FIT_MS) return;
+    maxPx = clamp(cv.width * cv.height * FIT_MS / t, 450000, maxPx);
+    if (size(host)) draw(true);
   }
   const geo = (m, parts) => { gl.bindVertexArray(m.vao); for (const [at, n] of parts || [[0, m.n]]) gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, at * 2); };
   function shadow(u) {
@@ -833,7 +857,7 @@ void main(){
   }
 
   // ---------- часы ----------
-  let raf = 0, last = 0, idleOn = true, half = false, shown = true, io = null, ro = null, held = null;
+  let raf = 0, last = 0, idleOn = true, half = false, shown = true, io = null, ro = null, held = null, settle = null; // settle — первые кадры на новом месте: рисуем, но время стоит, пока кадры не пойдут ровно
   const sim = (dt) => { let n = Math.max(1, Math.ceil(dt / 0.009)); const h = dt / n; while (n--) advance(h); };
   function frame(now) {
     raf = 0;
@@ -841,15 +865,27 @@ void main(){
     if (!host.frame.isConnected) { drop(host.frame); return; }
     if (!compiled()) { kick(); return; }
     if (host.live && api.hold && api.hold(host.frame)) { last = 0; return; } // её не видно (окно поверх) или экран давно не трогали
+    if (settle) {
+      const d = last ? now - last : 99;
+      last = now;
+      if (draw() && !host.live) golive(host);
+      settle.n = evenFrame(d, settle.d) ? settle.n + 1 : 0;
+      settle.d = d;
+      if (!settle.t) settle.t = now;
+      if (settle.n >= 3 || now - settle.t > 400) settle = null;
+      kick(); return;
+    }
+    if (host.o.wait) { last = 0; return; } // сцена заставки ещё не началась — разбудит begin()
     // спокойно стоит — хватает 30 кадров в секунду: глазу всё равно, батарее — нет
     const calm = !act && !parts.length && !dent.on && Math.abs(dent.v) < 0.05 && Math.abs(bX.v) + Math.abs(sq.v) + Math.abs(tW.v) < 0.25;
-    half = calm && !half;
-    if (half && last) { kick(); return; }
-    let dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+    half = calm && !!last && now - last < 25; // по времени, а не через кадр: в энергосбережении кадров и так 30
+    if (half) { kick(); return; }
+    const real = last ? (now - last) / 1000 : 1 / 60;
+    let dt = Math.min(0.05, real);
     last = now;
-    if (host.o.t0) { // заставка: время сцены общее, поэтому отставание навёрстываем
-      const s = (Date.now() - host.o.t0) / 1000;
-      if (host.live) dt = clamp(s - T, 0.001, 0.25);
+    if (host.o.t0) { // заставка: время сцены общее; отстала — догоняет плавно, а не скачком
+      const s = (now - host.o.t0) / 1000;
+      if (host.live) dt = s - T > 1.5 ? 0.25 : clamp(s - T, 0.001, real * 1.6);
       else late(s);
     }
     if (!held) sim(dt);
@@ -868,9 +904,9 @@ void main(){
     h.W = h.box.clientWidth || b.width; h.H = h.box.clientHeight || b.height;
     const k = h.W / b.width; // поле может быть в чужом масштабе (окно выезжает)
     h.px = f.height * k / FRAME.h; h.ox = (f.left - b.left + f.width / 2) * k; h.oy = (f.bottom - b.top) * k - FRAME.g * h.px;
-    h.dpr = Math.min(window.devicePixelRatio || 1, 3, Math.sqrt(2000000 / (h.W * h.H)));
+    h.dpr = Math.min(window.devicePixelRatio || 1, 3, Math.sqrt(maxPx / (h.W * h.H)));
     const w = Math.round(h.W * h.dpr), t = Math.round(h.H * h.dpr);
-    if (cv.width !== w || cv.height !== t) { cv.width = w; cv.height = t; }
+    if (cv.width !== w || cv.height !== t) { cv.width = w; cv.height = t; h.fresh = true; }
     return true;
   }
   const golive = (h) => { h.live = true; h.box.classList.add('live'); if (h.o.onlive) h.o.onlive(); };
@@ -891,7 +927,8 @@ void main(){
     if ('ResizeObserver' in window) { ro = new ResizeObserver(() => { if (host === h && size(h) && h.live) draw(); }); ro.observe(h.box); ro.observe(h.frame); }
     if ('IntersectionObserver' in window) { io = new IntersectionObserver((l) => { shown = l[l.length - 1].isIntersecting; if (shown) kick(); else stop(); }); io.observe(h.frame); }
     // шейдеры готовы — первый кадр сразу, в этом же проходе: подмены картинки не видно
-    if (compiled()) { if (h.o.t0) late((Date.now() - h.o.t0) / 1000); if (draw()) golive(h); }
+    settle = h.o.t0 || (h.o.keep && !h.fresh) ? null : { n: 0, t: 0, d: 0 };
+    if (compiled()) { if (h.o.t0) late((performance.now() - h.o.t0) / 1000); if (draw()) golive(h); }
     kick();
     return true;
   }
@@ -957,9 +994,14 @@ void main(){
   function script(list, idle) { queue = []; idleOn = !!idle; scripted = list.map(([t, k, o]) => ({ k, at: t, o: o || {} })); }
   const baseAdvance = advance;
   advance = function (dt) {
-    if (scripted) while (scripted.length && T + dt >= scripted[0].at) { const s = scripted.shift(); if (s.k.slice(0, 5) === 'mood:') mood = s.k.slice(5); else { cross(); act = { k: s.k, at: s.at, o: s.o }; } }
+    if (scripted) while (scripted.length && T + dt >= scripted[0].at) { const s = scripted.shift(); if (host) host.o.hide = false; if (s.k.slice(0, 5) === 'mood:') mood = s.k.slice(5); else { cross(); act = { k: s.k, at: s.at, o: s.o }; } }
     baseAdvance(dt);
   };
+  function begin(t0) { // сцена заставки началась: её часы — от t0 (performance.now)
+    if (!host || !host.o.wait) return;
+    host.o.wait = false; host.o.t0 = t0; settle = null; last = 0;
+    kick();
+  }
   function seek(sec) { // для проверок и картинок: остановиться ровно на этой секунде от начала
     held = true; stop();
     if (!host) return false;
@@ -986,13 +1028,15 @@ void main(){
 
   const api = {
     hold: null, wake: () => kick(),
-    init, mount, drop, play, still, setStill, mood: setMood, press, release, nudge, script, seek, html, acts: Object.keys(ACTS),
+    init, mount, drop, play, still, setStill, mood: setMood, press, release, nudge, script, begin, seek, html, acts: Object.keys(ACTS),
     get live() { return !!(host && host.live); },
     get at() { return host ? host.frame : null; },
     get act() { return act ? act.k : ''; },
     get moodName() { return mood; },
     get err() { return G && G.err; },
     get dead() { return dead; },
+    get hot() { return hot; },
+    get steady() { return hot && !settle; }, // разогрелась: можно начинать движение
     get held() { return !!held; },
     run() { held = null; last = 0; kick(); },
     stats: () => (!sq ? { T: 0, raf: !!raf } : { T, x: P.x, y: P.y, ry: P.ry, sq: sq.x, bx: bX.x, dent: dent.x, parts: parts.length, raf: !!raf, calm: half, w: cv ? cv.width : 0, h: cv ? cv.height : 0 }),

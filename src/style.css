@@ -499,7 +499,8 @@ html.nosplash #splash { display: none; }
 .sp-title { font-size: 42px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; white-space: nowrap; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; padding: 0 2px 3px; }
 .sp-sub { margin-top: 5px; font-size: 16px; font-weight: 600; color: var(--text2); white-space: nowrap; }
 .sp-bar { width: 140px; height: 5px; margin-top: 18px; border-radius: 99px; background: rgba(255, 255, 255, .14); overflow: hidden; }
-.sp-bar i { display: block; height: 100%; border-radius: 99px; background: var(--grad); animation: sp-load 10s cubic-bezier(.3, .6, .4, 1) both; }
+.sp-bar i { display: block; height: 100%; border-radius: 99px; background: var(--grad); animation: sp-load 10s cubic-bezier(.3, .6, .4, 1) both paused; }
+#splash.go .sp-bar i { animation-play-state: running; }
 @keyframes sp-load { from { transform: translateX(-100%); } }
 .sp-hint { position: absolute; left: 0; right: 0; bottom: calc(var(--sb) + 24px); text-align: center; font-size: 16px; font-weight: 600; color: var(--text2); opacity: 0; transform: translateY(6px); transition: opacity .6s ease, transform .6s ease; }
 #splash.can .sp-hint { opacity: 1; transform: none; }
