@@ -6,10 +6,11 @@
 //   не мельче 16 px, текст не мельче 12 px и не обрезан, окно целиком на экране);
 //   scenes — сценарии касаниями, их тоже можно по одному: day, swipe, night, cal, set, copy, streak, reduced, desk,
 //   rotate, midnight, many; edges — редкие случаи; zef — Мелли в 3D (WebGL настоящий, рисует процессор);
+//   moves — все её движения до одного, react — ответы на заметку, факторы, касания и время суток;
 //   sview — последний кадр всех сцен заставки на всех экранах (size= тоже годится), splash — заставка по секундам
 //   (отдельно от тяжёлых частей: в ней важно время); cloud — копия в облаке; upd — обновление в фоне и работа без интернета.
 // GitHub подменён хранилищем в памяти; без подмены любой запрос к нему — ошибка: без ключа приложение в сеть не ходит.
-// Во всех частях, кроме zef, 3D выключено (window.__noGl): вместо Мелли — её картинка, так быстрее.
+// Во всех частях, кроме zef, moves и react, 3D выключено (window.__noGl): вместо Мелли — её картинка, так быстрее.
 // Скриншоты — в .work/check-<часть>/ (в git не попадают): посмотреть их глазами.
 const { chromium } = require('playwright');
 const http = require('http');
@@ -251,7 +252,7 @@ function layoutProbe(opt) {
   const small = W < 375;
   for (const el of root.querySelectorAll('*')) {
     if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
-    if (el.closest('.isl-pet')) continue; // в плашке — крупно лицо Мелли, остальное нарочно обрезано
+    if (el.closest('.isl-pet')) continue; // в плашке поле рисунка чуть шире рамки, сама Мелли — целиком
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || off(el)) continue;
     if (!sheet && el.closest('#sheets, .mile')) continue;
@@ -348,7 +349,7 @@ async function viewAll() {
     await L(T, '12-today-long');
     const sc = await P.evaluate(() => { const s = document.querySelector('#tswipe .scene'), b = s.querySelector('.say').getBoundingClientRect(), r = s.getBoundingClientRect(); return { h: s.offsetHeight, min: parseFloat(getComputedStyle(s).minHeight), in: b.top >= r.top && b.bottom <= r.bottom + 1 && b.right <= r.right }; });
     ok(sc.h <= sc.min + 1 && sc.in, nm + ': длинная фраза не растягивает сцену и помещается в ней', JSON.stringify(sc));
-    await P.evaluate(() => { Cheer.island('Если завтра весы покажут больше — это вода: каждый грамм запасённых углеводов держит около 3 г воды.', 'love'); });
+    await P.evaluate(() => { Cheer.island('Если завтра весы покажут больше — это вода: каждый грамм запасённых углеводов держит около 3 г воды.', { mood: 'love' }); });
     await L(T, '13-island');
     await P.evaluate(() => { document.querySelector('#island').click(); });
     await P.evaluate(() => { Cheer.mileShow({ kind: 'log', n: 30 }); });
@@ -903,7 +904,7 @@ async function scenarios() {
   await T.rate('food', 3); await P.waitForTimeout(1500);
   ok(!(await P.locator('.mile').count()), 'после низкой оценки «Ура!» не выскакивает');
   ok(inSet(await T.say(), 'foodLo'), 'после низкой оценки — поддержка', await T.say());
-  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .zef').dataset.m === 'love'), 'Мелли сочувствует');
+  ok(await P.evaluate(() => ['love', 'care'].includes(document.querySelector('#tswipe .pet .zef').dataset.m)), 'Мелли сочувствует');
   await look(T, 'sc-support', { wait: 100 });
   const lo = await T.say();
   await P.waitForTimeout(800);
@@ -1662,7 +1663,7 @@ async function zef() {
   await look(T, 'zef-intro', { wait: 0 });
   await P.waitForTimeout(2500); await free(P);
   await P.tap('.intro-pet'); await P.waitForTimeout(120);
-  ok(['wave', 'spin'].includes((await S(P)).act), 'касание — снова машет или кружится', (await S(P)).act);
+  ok(['boop', 'tickle', 'scarf', 'pat'].includes((await S(P)).act), 'касание — отвечает на него', (await S(P)).act);
   await T.tap('[data-a="start"]');
   ok(await live(P) && await home(P, '#tswipe .scene'), '«Начать» — она уже на льду «Сегодня»');
   await T.close();
@@ -1681,7 +1682,7 @@ async function zef() {
   await P.evaluate(() => { Zef.play('axel'); }); await P.waitForTimeout(1300); // прервали прыжок — плавно, без рывка
   const jump = await P.evaluate(async () => { let was = Zef.stats(), m = 0; Zef.play('nod'); for (let i = 0; i < 14; i++) { await new Promise((r) => requestAnimationFrame(r)); const s = Zef.stats(); if (s.T > was.T) m = Math.max(m, Math.abs(s.y - was.y) / Math.max(0.016, s.T - was.T)); was = s; } return m; });
   ok(jump < 6, 'новое движение посреди прыжка — без рывка', String(jump));
-  ok(new Set(Object.values(got)).size === 5 && got[10] === 'axel' && got[1] === 'hug', 'на разные оценки — разные движения: ' + JSON.stringify(got));
+  ok(new Set(Object.values(got)).size === 5 && ['axel', 'leap'].includes(got[10]) && ['hug', 'bighug'].includes(got[1]), 'на разные оценки — разные движения: ' + JSON.stringify(got));
   await P.waitForTimeout(1500); await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(500); await free(P);
   const pb = await P.locator('#tswipe .pet').boundingBox();
   await T.touch('touchStart', pb.x + pb.width / 2, pb.y + pb.height * 0.45); await P.waitForTimeout(220);
@@ -1730,39 +1731,15 @@ async function zef() {
   ok(await live(P) && await home(P, '#tswipe .scene'), 'вернули — снова живая');
   await T.close();
 
-  // все движения: ничего не обрезано краем поля, в конце стоит на своём месте; первый кадр совпадает с картинкой
-  T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, dpr: 2, tag: '3D движения' }); P = T.page;
+  // первый кадр живой совпадает с картинкой
+  T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, dpr: 2, tag: '3D место' }); P = T.page;
   await live(P);
-  const acts = await P.evaluate(async () => {
-    const cv = document.querySelector('.zef-cv'), gl = cv.getContext('webgl2'), bad = [], n = Zef.acts.length, px = new Uint8Array(cv.width * 4 * 3);
-    const el = document.querySelector('#tswipe .pet .zef');
-    for (const k of Zef.acts) {
-      if (k === 'ride') continue; // только для заставки: едет вдоль шкалы
-      Zef.run(); Zef.mount(el, { mood: 'idle', idle: false });
-      Zef.seek(0.05); Zef.play(k);
-      let cut = 0, bang = 0, t = 0.05;
-      while (Zef.act && t < 12) {
-        t += 0.12; Zef.seek(t);
-        gl.readPixels(0, cv.height - 3, cv.width, 3, gl.RGBA, gl.UNSIGNED_BYTE, px);
-        for (let i = 3; i < px.length; i += 4) if (px[i] > 60) { cut++; break; }
-        const s = Zef.stats(); if (![s.x, s.y, s.ry, s.sq, s.bx].every(Number.isFinite)) bang++;
-      }
-      Zef.seek(t + 0.8);
-      const s = Zef.stats();
-      if (cut) bad.push(k + ': голова за краем'); if (bang) bad.push(k + ': числа сломались');
-      if (Math.abs(s.x) > 0.02 || Math.abs(s.y) > 0.02) bad.push(k + ': не вернулась на место (' + s.x.toFixed(2) + ', ' + s.y.toFixed(2) + ')');
-      if (t >= 12) bad.push(k + ': не кончается');
-    }
-    Zef.run();
-    return { n, bad };
-  });
-  ok(acts.n >= 18 && !acts.bad.length, 'все движения (' + acts.n + '): целиком в поле и возвращается на место', acts.bad.join('; '));
   const both = await P.evaluate(async () => { // живая и картинка — одна и та же поза на том же месте
     const el = document.querySelector('#tswipe .pet .zef'), im = el.querySelector('.zef-i');
     Zef.run(); Zef.mount(el, { mood: 'idle', idle: false }); Zef.seek(0.02);
     const cv = document.querySelector('.zef-cv'), A = cv.getBoundingClientRect(), B = im.getBoundingClientRect(), k = cv.width / A.width;
-    const g = (draw) => { const c = document.createElement('canvas'); c.width = 118; c.height = 180; const x = c.getContext('2d'); x.fillStyle = '#251d40'; x.fillRect(0, 0, 118, 180); draw(x); return x.getImageData(0, 0, 118, 160).data; };
-    const a = g((x) => x.drawImage(cv, (B.left - A.left) * k, (B.top - A.top) * k, B.width * k, B.height * k, 0, 0, 118, 180)), b = g((x) => x.drawImage(im, 0, 0, 118, 180));
+    const g = (draw) => { const c = document.createElement('canvas'); c.width = 159; c.height = 180; const x = c.getContext('2d'); x.fillStyle = '#251d40'; x.fillRect(0, 0, 159, 180); draw(x); return x.getImageData(0, 0, 159, 160).data; };
+    const a = g((x) => x.drawImage(cv, (B.left - A.left) * k, (B.top - A.top) * k, B.width * k, B.height * k, 0, 0, 159, 180)), b = g((x) => x.drawImage(im, 0, 0, 159, 180));
     let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
     return s / a.length;
   });
@@ -1803,6 +1780,186 @@ async function zef() {
     ok(!(await S(P)).live && await P.locator('.zef-cv').count() === 0 && await P.evaluate(() => { const i = document.querySelector('#tswipe .zef-i'); return i.naturalWidth > 100 && getComputedStyle(i).opacity === '1'; }), what + ': вместо живой — картинка');
     await T.close();
   }
+}
+
+// ---------- все движения: ничего не обрезано краем поля, фигура не ломается, в конце стоит на своём месте ----------
+async function moves() {
+  console.log('Движения Мелли:');
+  const one = async (part) => {
+    const T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, tag: 'движения ' + part }), P = T.page;
+    await P.waitForFunction(() => Zef.live, null, { timeout: 8000 });
+    const r = await P.evaluate(async (part) => {
+      const cv = document.querySelector('.zef-cv'), gl = cv.getContext('webgl2'), bad = [], el = document.querySelector('#tswipe .pet .zef');
+      const top = new Uint8Array(cv.width * 4 * 2), side = new Uint8Array(cv.height * 4 * 2);
+      const solid = (px) => { let n = 0; for (let i = 3; i < px.length; i += 4) if (px[i] > 200) n++; return n; }; // искры и сердечки у края не в счёт
+      const list = Zef.acts.filter((k, i) => k !== 'ride' && i % 2 === part); // ride — только для заставки: едет вдоль шкалы
+      for (const k of list) {
+        Zef.run(); Zef.mount(el, { mood: 'idle', idle: false });
+        Zef.seek(0.05); Zef.play(k);
+        let cut = 0, left = 0, bang = 0, fast = 0, sunk = 0, deep = 0, fly = 0, zoom = 0, t = 0.05, was = Zef.stats();
+        while (Zef.act && t < 12) {
+          t += 0.1; Zef.seek(t);
+          gl.readPixels(0, cv.height - 2, cv.width, 2, gl.RGBA, gl.UNSIGNED_BYTE, top); if (solid(top) > 10) cut++;
+          gl.readPixels(0, 0, 2, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, side); if (solid(side) > 10) left++;
+          const s = Zef.stats(); if (![s.x, s.y, s.ry, s.sq, s.bx].every(Number.isFinite)) bang++;
+          if (k !== 'enter' && Math.abs(s.x - was.x) > 0.45) fast++;
+          if (Math.abs(s.zoom - was.zoom) > 0.09) zoom++; // камера отъезжает и возвращается плавно, а не скачком
+          if (s.ice < -0.012) sunk++; if (s.deep > 0.02) deep++; if (s.ice > 0.03 && s.y < 0.01) fly++; // коньки не тонут и не висят, варежки не в теле
+          was = s;
+        }
+        Zef.seek(t + 0.8);
+        const s = Zef.stats();
+        if (cut) bad.push(k + ': голова за краем'); if (bang) bad.push(k + ': числа сломались'); if (fast) bad.push(k + ': рывок вбок'); if (zoom) bad.push(k + ': камера дёргается');
+        if (sunk) bad.push(k + ': конёк подо льдом'); if (deep) bad.push(k + ': варежка в теле'); if (fly) bad.push(k + ': висит надо льдом');
+        if (left > 1 && !['enter', 'lap'].includes(k)) bad.push(k + ': слева обрезано краем (' + left + ')'); // один кадр краешком варежки — не считается
+        if (Math.abs(s.x) > 0.02 || Math.abs(s.y) > 0.02) bad.push(k + ': не вернулась на место (' + s.x.toFixed(2) + ', ' + s.y.toFixed(2) + ')');
+        if (Math.abs(Math.sin(s.ry / 2)) > 0.03) bad.push(k + ': осталась повёрнутой');
+        if (t >= 12) bad.push(k + ': не кончается');
+        await new Promise((r) => setTimeout(r));
+      }
+      Zef.run();
+      const known = [...Object.values(React.topics).flatMap((x) => x[0]), ...Object.values(React.days).flat(), ...Object.values(React.zones).map((x) => x[0])].filter((k) => !Zef.acts.includes(k));
+      return { n: list.length, bad, known, lost: Topics.keys.filter((k) => !React.topics[k]) };
+    }, part);
+    await T.close();
+    return r;
+  };
+  const all = await Promise.all([0, 1].map(one)), n = all.reduce((a, x) => a + x.n, 0), bad = all.flatMap((x) => x.bad);
+  ok(n >= 60 && !bad.length, 'все движения (' + n + '): целиком в поле, без рывков, камера плавная, коньки на льду, варежки не в теле, в конце — на своём месте', bad.join('; '));
+  ok(!all[0].known.length && !all[0].lost.length, 'у каждой темы заметки, касания и дня есть настоящее движение', JSON.stringify([all[0].known, all[0].lost]));
+}
+
+// ---------- реакции: заметка, факторы, касания, время суток ----------
+async function react() {
+  console.log('Реакции Мелли:');
+  const PH = require('../tests/load.js').PHRASES;
+  const from = (text, kind) => PH[kind].map((t) => t.replace('{name}', 'Мелли')).includes(text);
+  const S = (P) => P.evaluate(() => ({ act: Zef.act, live: Zef.live, mood: Zef.moodName, at: Zef.at ? (Zef.at.closest('#island') ? 'плашка' : Zef.at.closest('#tswipe') ? 'сцена' : 'другое') : '', plate: document.querySelector('#island').classList.contains('on') }));
+  const act = (P, list, ms) => P.waitForFunction((l) => l.includes(Zef.act), list, { timeout: ms || 4000 }).then(() => true, () => false);
+  const free = (P) => P.waitForFunction(() => !Zef.act, null, { timeout: 12000 }).catch(() => {});
+  const live = (P) => P.waitForFunction(() => Zef.live, null, { timeout: 8000 }).then(() => true, () => false);
+  const write = async (T, text) => { await T.tap('#note'); await T.page.fill('#note', text); };
+  const done = (P) => P.evaluate(() => document.activeElement.blur());
+  // плашка появилась и ушла
+  const gone = async (P) => { const on = (v) => P.waitForFunction((v) => document.querySelector('#island').classList.contains('on') === v, v, { timeout: 9000 }); await on(true).catch(() => {}); await on(false); };
+  const jobs = [];
+
+  // заметка: пишет — смотрит, дописала — отвечает по словам; Мелли не видно — плашкой, живая
+  jobs.push(async () => {
+    const T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, tag: 'заметка' }), P = T.page;
+    await live(P); await free(P);
+    await write(T, 'Сегодня день рождения подруги');
+    ok((await S(P)).mood === 'watch', 'пишет заметку — Мелли смотрит на текст', (await S(P)).mood);
+    await done(P);
+    ok(await act(P, ['party']), 'в заметке день рождения — праздник', JSON.stringify(await S(P)));
+    ok(from(await T.say(), 'n_party'), 'и фраза о празднике', await T.say());
+    await P.waitForFunction(() => document.querySelector('#island').classList.contains('on'), null, { timeout: 3000 }).catch(() => {});
+    let s = await S(P);
+    ok(s.plate && s.at === 'плашка' && s.live, 'Мелли на экране не видно — отвечает плашкой, живая', JSON.stringify(s));
+    await P.waitForTimeout(900); await T.shot('react-plate');
+    await gone(P); await P.waitForTimeout(600);
+    s = await S(P);
+    ok(s.at === 'сцена' && s.live, 'плашка ушла — Мелли снова на катке', JSON.stringify(s));
+    // дописала другое — отвечает на новое; ничего не поменяла — молчит
+    await write(T, 'Сегодня день рождения подруги. Устала страшно'); await done(P);
+    ok(await act(P, ['droop', 'comfort']), 'дописала «устала» — жалеет', JSON.stringify(await S(P)));
+    await gone(P); await P.waitForTimeout(500);
+    const was = await T.say();
+    await T.tap('#note'); await done(P); await P.waitForTimeout(700);
+    ok(await T.say() === was && !(await S(P)).plate, 'заметку только открыли и закрыли — молчит', await T.say());
+    await write(T, 'Сегодня день рождения подруги. Устала страшно. Овсянка'); await done(P);
+    ok(await act(P, ['jot']) && from(await T.say(), 'jot'), 'слова незнакомые — «Записала»', await T.say());
+    await T.close();
+  });
+  // задумалась посреди заметки: знакомые слова — отвечает, незнакомые — не мешает
+  jobs.push(async () => {
+    const T = await open([834, 1194], { doc: demo(3, NOW, { bare: true }), gl: true, tag: 'заметка на планшете' }), P = T.page;
+    await live(P); await free(P);
+    await write(T, 'Овсянка'); await P.waitForTimeout(3700);
+    ok((await S(P)).act !== 'jot', 'пишет незнакомое и думает — Мелли не перебивает', JSON.stringify(await S(P)));
+    await P.fill('#note', 'Овсянка, потом была пробежка');
+    ok(await act(P, ['run'], 6000), 'дописала «пробежка» — бежит рядом', JSON.stringify(await S(P)));
+    const s = await S(P);
+    ok(s.at === 'сцена' && !s.plate, 'Мелли видно — отвечает на месте, без плашки', JSON.stringify(s));
+    await P.waitForTimeout(700); await T.shot('react-run');
+    // дописала и сразу поставила оценку — отвечает на оценку
+    await P.fill('#note', 'Овсянка, потом была пробежка. Болит голова');
+    await T.rate('sport', 10); await P.waitForTimeout(700);
+    ok(['axel', 'leap', 'party'].includes((await S(P)).act) || (await S(P)).at === 'другое', 'сразу после заметки поставила 10 — радуется оценке', JSON.stringify(await S(P)));
+    ok((await T.day(TODAY)).note === 'Овсянка, потом была пробежка. Болит голова', 'заметка при этом сохранилась');
+    await T.close();
+  });
+  // факторы: свои движения, снятый — молча, свой фактор узнаётся по названию
+  jobs.push(async () => {
+    const T = await open([1133, 744], { doc: demo(3, NOW), gl: true, tag: 'факторы' }), P = T.page;
+    await live(P); await free(P);
+    const fx = async (name, was) => P.evaluate(([n, w]) => { const f = Object.values(DOC.factors).find((x) => x.name === n && !x.d); const id = f ? f.id : addFactor({ name: n, emo: '', group: 'Жизнь', k: 'yn' }); setFactor(shownDay(), id, w); refresh(); return id; }, [name, was]);
+    for (const [name, list] of [['Плохо спала', ['rubeyes', 'yawn']], ['Болею', ['wrap', 'sneeze']], ['Стресс', ['breathe']], ['Много работы', ['wipe']], ['Прогулка с собакой', ['snow', 'aww']]]) {
+      const id = await fx(name, 0);
+      await P.evaluate((id) => document.querySelector('#tswipe [data-a="fx"][data-id="' + id + '"]').click(), id);
+      ok(await act(P, list, 1500), 'фактор «' + name + '» — ' + list.join(' или '), JSON.stringify(await S(P)));
+    }
+    const say = await T.say(), id = await fx('Болею', 1);
+    await P.evaluate(() => Zef.play('look'));
+    await P.evaluate((id) => document.querySelector('#tswipe [data-a="fx"][data-id="' + id + '"]').click(), id); await P.waitForTimeout(150);
+    ok((await S(P)).act === 'look' && await T.say() === say, 'фактор сняли — молчит', JSON.stringify(await S(P)));
+    const odd = await fx('Кварц', 0);
+    await P.evaluate((id) => document.querySelector('#tswipe [data-a="fx"][data-id="' + id + '"]').click(), odd);
+    ok(await act(P, ['nod'], 1500) && await T.say() === say, 'незнакомый фактор — просто кивает', JSON.stringify(await S(P)));
+    await T.shot('react-factor');
+    await T.close();
+  });
+  // касания: куда попал палец — тем и отвечает
+  jobs.push(async () => {
+    const T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, tag: 'касания' }), P = T.page;
+    await live(P); await free(P);
+    const b = await P.locator('#tswipe .pet .zef').boundingBox(), px = b.height / 2.15, cx = b.x + b.width / 2, ice = b.y + b.height - 0.27 * px;
+    const spots = { pat: [0, 1.64], muff: [-0.46, 1.31], boop: [0.02, 1.26], scarf: [-0.1, 0.99], tickle: [-0.1, 0.72], kick: [0.12, 0.2], five: [0.76, 0.62] };
+    for (const [k, [x, y]] of Object.entries(spots)) {
+      await P.evaluate(() => Zef.mount(document.querySelector('#tswipe .pet .zef'), { mood: 'idle', idle: false })); await P.waitForTimeout(120);
+      await P.touchscreen.tap(cx + x * px, ice - y * px); await P.waitForTimeout(90);
+      ok((await S(P)).act === k, 'касание (' + x + '; ' + y + ') — ' + k, JSON.stringify(await S(P)));
+      await P.waitForTimeout(700);
+    }
+    await P.waitForTimeout(5200);
+    for (let i = 0; i < 7; i++) { await P.touchscreen.tap(cx, ice - 1.2 * px); await P.waitForTimeout(140); }
+    ok((await S(P)).act === 'dizzy' && from(await T.say(), 'tapDizzy'), 'много касаний подряд — закружилась голова', JSON.stringify(await S(P)) + ' ' + await T.say());
+    await P.waitForTimeout(800); await T.shot('react-dizzy');
+    // сама себя занимает: через несколько секунд — новое движение, без повторов подряд
+    const seen = await P.evaluate(() => { const el = document.querySelector('#tswipe .pet .zef'); Zef.mount(el, { mood: 'idle' }); const out = []; let was = '', t = 0; const gl = document.querySelector('.zef-cv').getContext('webgl2'), px = new Uint8Array(4); while (t < 150) { t += 0.5; Zef.seek(t); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); /* дождаться рисунка, иначе очередь видеокарты копится */ const a = Zef.act; if (a && a !== was) out.push([a, Math.round(t * 10) / 10]); was = a; } Zef.run(); return out; });
+    const gaps = seen.slice(1).map((x, i) => x[1] - seen[i][1]);
+    ok(seen.length >= 14 && Math.max(...gaps) < 13.5 && seen.every((x, i) => !i || x[0] !== seen[i - 1][0]), 'без касаний: за 2,5 минуты ' + seen.length + ' занятий, подряд не повторяются', JSON.stringify(seen));
+    ok(new Set(seen.map((x) => x[0])).size >= 10 && seen.some((x) => ['spin', 'hop', 'turn', 'swan', 'dance', 'glide', 'leap', 'lap'].includes(x[0])), 'занятия разные, среди них трюки', String(new Set(seen.map((x) => x[0])).size));
+    await T.close();
+  });
+  // время: утром потягивается, поздно клюёт носом; давно не было — соскучилась (один раз); небо над катком — по часам
+  jobs.push(async () => {
+    for (const [t, sky, list, what] of [['08:10', 't-morn', ['stretch'], 'утро: потягивается'], ['14:00', 't-day', null, 'день'], ['19:30', 't-eve', null, 'вечер'], ['22:40', 't-night', ['doze'], 'поздно: клюёт носом']]) {
+      const T = await open(PHONE, { doc: demo(5, NOW), gl: true, now: at('2026-12-20T' + t + ':00'), tag: 'время ' + t }), P = T.page;
+      ok(await P.evaluate((c) => document.querySelector('#tswipe .scene').classList.contains(c), sky), what + ' — небо ' + sky);
+      if (list) ok(await act(P, list, 9000), what, JSON.stringify(await S(P)));
+      await T.shot('react-' + sky);
+      await T.close();
+    }
+  });
+  jobs.push(async () => {
+    const T = await open(PHONE, { doc: demo(5, at('2026-12-13T14:00:00')), gl: true, tag: 'разлука' }), P = T.page;
+    ok(await act(P, ['missed'], 9000) && from(await T.say(), 'missed'), 'неделю не было отметок — рада встрече', await T.say());
+    await T.shot('react-missed');
+    await P.reload(); await P.waitForTimeout(600);
+    ok(!from(await T.say(), 'missed'), 'второй раз за день об этом не говорит', await T.say());
+    await T.close();
+    // выключено в настройках — молчит обо всём, кроме касаний
+    const doc = demo(3, NOW, { bare: true }); doc.set = { cheer: 0, u: 5 };
+    const Q = await open(PHONE, { doc, gl: true, tag: 'без поздравлений' }), q = Q.page;
+    await live(q); await free(q);
+    const was = await Q.say();
+    await write(Q, 'День рождения!'); await done(q); await q.waitForTimeout(900);
+    ok(await Q.say() === was && !(await S(q)).plate && (await S(q)).act !== 'party', 'поздравления выключены — на заметку не отвечает', await Q.say());
+    await Q.close();
+  });
+  const pick = ONLY.map((x) => /^react([1-3])$/.exec(x)).filter(Boolean).map((m) => +m[1]); // react1…react3 — по две проверки: можно запускать одновременно
+  for (let i = 0; i < jobs.length; i += 2) if (!pick.length || pick.includes(i / 2 + 1)) await Promise.all(jobs.slice(i, i + 2).map((f) => f().catch((e) => ok(false, 'реакции оборвались', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')))));
 }
 
 // ---------- редкие случаи: полночь, отмена после других правок, две вкладки, заметка, вырез экрана ----------
@@ -2126,12 +2283,14 @@ async function firstFrames() {
   const t0 = Date.now();
   const only = ONLY;
   const SC = ['scenes', 'day', 'swipe', 'night', 'cal', 'set', 'copy', 'streak', 'reduced', 'desk', 'rotate', 'midnight', 'many'];
-  const run = async (name, fn) => { if (only.length && !only.includes(name) && !(name === 'scenes' && only.some((x) => SC.includes(x)))) return; try { await fn(); } catch (e) { ok(false, 'проверка «' + name + '» оборвалась', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')); } };
+  const run = async (name, fn) => { if (only.length && !only.includes(name) && !(name === 'scenes' && only.some((x) => SC.includes(x))) && !(name === 'react' && only.some((x) => /^react\d$/.test(x)))) return; try { await fn(); } catch (e) { ok(false, 'проверка «' + name + '» оборвалась', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')); } };
   await run('view', viewAll);
   put('dev', 1);
   await run('scenes', scenarios);
   await run('edges', edges);
   await run('zef', zef);
+  await run('moves', moves);
+  await run('react', react);
   await run('first', firstFrames);
   await run('sview', splashView);
   await run('splash', splash);

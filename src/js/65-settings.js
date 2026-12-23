@@ -11,7 +11,7 @@ function introMounted() {
   if (!Splash.pet) Zef.mount($('.intro .zef'), { mood: 'joy' });
 }
 function introHello() { if (Zef.at === $('.intro .zef')) Zef.script([[0, 'enter'], [2.05, 'wave']], true); }
-ACT['intro-pet'] = () => { if (!Zef.act) Zef.play(Math.random() < 0.6 ? 'wave' : 'spin'); };
+ACT['intro-pet'] = (el, e) => { React.touch(e); };
 ACT.start = () => {
   store.set('started', 1);
   keepStorage();
