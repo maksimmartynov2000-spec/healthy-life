@@ -1796,19 +1796,20 @@ async function moves() {
       for (const k of list) {
         Zef.run(); Zef.mount(el, { mood: 'idle', idle: false });
         Zef.seek(0.05); Zef.play(k);
-        let cut = 0, left = 0, bang = 0, fast = 0, sunk = 0, deep = 0, fly = 0, t = 0.05, was = Zef.stats();
+        let cut = 0, left = 0, bang = 0, fast = 0, sunk = 0, deep = 0, fly = 0, zoom = 0, t = 0.05, was = Zef.stats();
         while (Zef.act && t < 12) {
           t += 0.1; Zef.seek(t);
           gl.readPixels(0, cv.height - 2, cv.width, 2, gl.RGBA, gl.UNSIGNED_BYTE, top); if (solid(top) > 10) cut++;
           gl.readPixels(0, 0, 2, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, side); if (solid(side) > 10) left++;
           const s = Zef.stats(); if (![s.x, s.y, s.ry, s.sq, s.bx].every(Number.isFinite)) bang++;
           if (k !== 'enter' && Math.abs(s.x - was.x) > 0.45) fast++;
+          if (Math.abs(s.zoom - was.zoom) > 0.09) zoom++; // камера отъезжает и возвращается плавно, а не скачком
           if (s.ice < -0.012) sunk++; if (s.deep > 0.02) deep++; if (s.ice > 0.03 && s.y < 0.01) fly++; // коньки не тонут и не висят, варежки не в теле
           was = s;
         }
         Zef.seek(t + 0.8);
         const s = Zef.stats();
-        if (cut) bad.push(k + ': голова за краем'); if (bang) bad.push(k + ': числа сломались'); if (fast) bad.push(k + ': рывок вбок');
+        if (cut) bad.push(k + ': голова за краем'); if (bang) bad.push(k + ': числа сломались'); if (fast) bad.push(k + ': рывок вбок'); if (zoom) bad.push(k + ': камера дёргается');
         if (sunk) bad.push(k + ': конёк подо льдом'); if (deep) bad.push(k + ': варежка в теле'); if (fly) bad.push(k + ': висит надо льдом');
         if (left > 1 && !['enter', 'lap'].includes(k)) bad.push(k + ': слева обрезано краем (' + left + ')'); // один кадр краешком варежки — не считается
         if (Math.abs(s.x) > 0.02 || Math.abs(s.y) > 0.02) bad.push(k + ': не вернулась на место (' + s.x.toFixed(2) + ', ' + s.y.toFixed(2) + ')');
@@ -1824,7 +1825,7 @@ async function moves() {
     return r;
   };
   const all = await Promise.all([0, 1].map(one)), n = all.reduce((a, x) => a + x.n, 0), bad = all.flatMap((x) => x.bad);
-  ok(n >= 60 && !bad.length, 'все движения (' + n + '): целиком в поле, без рывков, коньки на льду, варежки не в теле, в конце — на своём месте', bad.join('; '));
+  ok(n >= 60 && !bad.length, 'все движения (' + n + '): целиком в поле, без рывков, камера плавная, коньки на льду, варежки не в теле, в конце — на своём месте', bad.join('; '));
   ok(!all[0].known.length && !all[0].lost.length, 'у каждой темы заметки, касания и дня есть настоящее движение', JSON.stringify([all[0].known, all[0].lost]));
 }
 
