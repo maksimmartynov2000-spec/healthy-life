@@ -516,14 +516,14 @@ void main(){
         const s = i % 2 ? -1 : 1;
         add({ k: 7, x: P.x + s * (0.5 + rand() * 0.25), y: 1.75, z: 0.2, vx: s * 0.03, vy: -0.42, s: 0.13 + rand() * 0.04, t: -i * 0.2, d: 1.9, w: 0.8, sway: rand() * 6 });
       } else if (type === 'land') { // снежинка летит на варежку, лежит и тает
-        const a = at(0.68, 0.40, 0.36);
-        add({ k: 7, x: a[0] + 0.05, y: a[1] + 1.02, z: a[2] + 0.05, vx: 0, vy: -0.62, s: 0.17, d: 3.0, w: 0.9, land: a[1] + 0.02 });
+        const a = at(-0.68, 0.40, 0.36);
+        add({ k: 7, x: a[0] - 0.05, y: a[1] + 1.02, z: a[2] + 0.05, vx: 0, vy: -0.62, s: 0.17, d: 3.0, w: 0.9, land: a[1] + 0.02 });
       } else if (type === 'gift') { // сердечко на протянутых варежках
         const a = at(0, 0.37, 0.88);
         add({ k: 2, x: a[0], y: a[1] + 0.10, z: a[2] + 0.06, vy: 0.035, s: 0.34, d: 2.4, pop: 1 });
       } else if (type === 'kiss') {
-        const a = at(0.03, 0.66, 0.6);
-        add({ k: 2, x: a[0], y: a[1], z: a[2], vx: 0.42, vy: 0.16, vz: 1.1, s: 0.13, grow: 1.5, d: 1.35, r: -0.2, sway: 1 });
+        const a = at(-0.03, 0.66, 0.6);
+        add({ k: 2, x: a[0], y: a[1], z: a[2], vx: -0.42, vy: 0.16, vz: 1.1, s: 0.13, grow: 1.5, d: 1.35, r: 0.2, sway: 1 });
       } else if (type === 'conf') {
         const a = -Math.PI / 2 + (rand() - 0.5) * 2.3, v = 1.7 + rand() * 1.3;
         add({ k: 9, x: P.x + (rand() - 0.5) * 0.5, y: 1.3 + P.y, z: 0.15, vx: Math.sin(a + Math.PI / 2) * v * 0.6, vy: Math.cos(a + Math.PI / 2) * v * 0.55 + 0.6, g: -2.1, drag: 1.5, s: 0.075 + rand() * 0.035, d: 1.5 + rand() * 0.5, r: rand() * 6, w: (rand() - 0.5) * 14, c: rand() });
@@ -588,11 +588,11 @@ void main(){
     // раскинет руки у самого края — отъезжает заранее и плавно, чтобы варежка не обрезалась: смотрим движение на треть секунды вперёд
     let to2 = 0;
     if (host && !(act && ACTS[act.k].free)) {
-      const q = room(), z = zoomOf(host), m = prop === 'bell' ? 0.30 : 0.17;
+      const q = room(), z = zoomOf(host), m0 = prop === 'bell' ? 0.30 : 0.17;
       for (let i = 0; i < 4; i++) {
         let Q = P;
         if (i) { Q = AHEAD; for (const k of KEYS) Q[k] = M0[k]; if (act) { const t = T - act.at + i * 0.13; if (t < ACTS[act.k].d) ACTS[act.k].f(t, Q, act.o, q); } }
-        let lo = Q.x - BR, hi = Q.x + BR;
+        let lo = Q.x - BR, hi = Q.x + BR; const m = m0 + 0.3 * Math.max(Q.lm, Q.rm);
         for (const s of [-1, 1]) { const c = armAt(Q, s).c, h = c[1] / BH, x = Q.x + Math.cos(Q.ry) * (c[0] + Q.bx * h * h) + Math.sin(Q.ry) * c[2] + Math.sin(Q.roll) * (HIP + c[1]), y = x * (1 + Math.max(0, Q.z + Math.cos(Q.ry) * c[2]) / DIST); lo = Math.min(lo, y); hi = Math.max(hi, y); }
         const a = Math.max(0, m - lo - q.l / z), b = Math.max(0, hi + m - q.r / z), v = clamp(a && b ? (a - b) / 2 : a - b, -0.34, 0.34);
         if (Math.abs(v) > Math.abs(to2)) to2 = v;

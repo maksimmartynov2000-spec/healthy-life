@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-23·c4cd14ff">
+<meta name="app-build" content="2026-12-23·43cb2758">
 <meta name="app-version" content="9">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -1335,6 +1335,12 @@ const ZEF_ACTS = (() => {
     return k;
   };
 
+  // то же движение, но в другую сторону. Справа на «Сегодня» — облачко с фразой: жест одной рукой делает левая, иначе он прячется за ним
+  const PAIRS = ['r', 'f', 'k', 'u', 'v', 'w', 'q', 't', 'm'].map((x) => ['l' + x, 'r' + x]).concat([['bl', 'br'], ['wl', 'wr']], ['x', 'y', 'z', 'a', 'p', 'r'].map((x) => ['f1' + x, 'f2' + x]));
+  const SIGNS = ['x', 'ry', 'roll', 'bx', 'tw', 'lx', 'mr', 'f1x', 'f2x', 'f1a', 'f2a', 'f1r', 'f2r'];
+  const swap = (P) => { for (const [a, b] of PAIRS) { const v = P[a]; P[a] = P[b]; P[b] = v; } for (const k of SIGNS) P[k] = -P[k]; };
+  const left = (f) => (t, P, o, C) => { swap(P); f(t, P, o, { l: C.r, r: C.l }); swap(P); };
+
   return {
     // ---------- оценки ----------
     // 10: разбег, прыжок с двумя оборотами, ласточка, руки вверх
@@ -1378,7 +1384,7 @@ const ZEF_ACTS = (() => {
       joy(P, bump(t, 0.6, 0.8, 1.9, 2.4));
     }, ev: [[0.55, 'ice', 6], [1.17, 'ice', 12], [1.25, 'star', 7]] },
     // 9: ласточка: скользит на одной ноге, другая вытянута, руки — крылья
-    swan: { d: 4.2, f(t, P) {
+    swan: { d: 4.2, f: left((t, P) => {
       const k = bump(t, 0.75, 1.3, 2.75, 3.25), w = 0.03 * Math.sin(t * 3.4) * k;
       P.x += K(t, 0, 0, 0.7, -0.26, 3.0, 0.08, 4.1, 0);
       P.ry += K(t, 0, 0, 0.35, -0.55, 0.85, 0.30, 2.9, 0.34, 3.6, 0);
@@ -1387,7 +1393,7 @@ const ZEF_ACTS = (() => {
       P.f1x -= 0.44 * k; P.f1y += 0.24 * k; P.f1z -= 0.14 * k; P.f1r += 0.95 * k; P.f1p -= 0.5 * k; P.bx -= 0.14 * k;
       arms(P, k, 1.75, 0); P.sq += 0.03 * k;
       joy(P, bump(t, 0.9, 1.2, 3.3, 4.0), 0.35);
-    }, ev: [[0.7, 'ice', 5], [1.5, 'star', 4], [2.3, 'star', 4], [3.2, 'ice', 6]] },
+    }), ev: [[0.7, 'ice', 5], [1.5, 'star', 4], [2.3, 'star', 4], [3.2, 'ice', 6]] },
     // 8: пируэт, шарф разлетается
     spin: { d: 3.1, f(t, P) {
       const w = bump(t, 0, 0.35, 0.4, 0.6);
@@ -1431,14 +1437,14 @@ const ZEF_ACTS = (() => {
       joy(P, bump(t, 0.3, 0.6, 2.2, 2.8), 0);
     }, ev: [[1.0, 'ice', 4], [2.4, 'ice', 5]] },
     // 6: большой палец вверх и подмигнула
-    like: { d: 2.2, f(t, P) {
+    like: { d: 2.2, f: left((t, P) => {
       const w = bump(t, 0.02, 0.2, 0.22, 0.4), k = S(t, 0.2, 0.5) * (1 - S(t, 1.65, 2.1)), z = outB((t - 0.2) / 0.36);
       const u = bump(t, 0.72, 0.82, 0.86, 1.0) + bump(t, 1.02, 1.12, 1.16, 1.32); // дважды подтвердила: «класс!»
       P.bx -= 0.06 * w; P.rr -= 0.25 * w; P.rf -= 0.25 * w;
-      arm(P, 'r', k, 1.30 + 0.16 * u, 0.62); P.rt = Math.max(P.rt, k); P.rm += 0.34 * k * z;
+      arm(P, 'r', k, 1.32 + 0.16 * u, 0.95); P.rt = Math.max(P.rt, k); P.rm += 0.34 * k * z;
       P.bx += 0.10 * k + 0.03 * u; P.bz += 0.05 * k; P.zoom += 0.05 * k; P.dn += 0.03 * u; to(P, 'l', k, 0.07, 0.27);
       P.wl = Math.max(P.wl, bump(t, 0.65, 0.78, 1.1, 1.28)); P.br += 0.022 * k; smile(P, k); P.mr += 0.22 * k;
-    }, ev: [[0.62, 'star', 3]] },
+    }), ev: [[0.62, 'star', 3]] },
     // 5: два кивка
     nod: { d: 1.8, f(t, P) {
       const k = bump(t, 0.05, 0.25, 0.3, 0.5) + bump(t, 0.55, 0.75, 0.8, 1.05), h = bump(t, 0.1, 0.35, 1.25, 1.7);
@@ -1491,12 +1497,12 @@ const ZEF_ACTS = (() => {
       P.bx += 0.02 * Math.sin(t * 2.6) * k; joy(P, bump(t, 2.0, 2.3, 2.8, 3.3), 0);
     }, ev: [[2.1, 'heart', 2]] },
     // 2: подъехала ближе, погладила — «всё хорошо»
-    comfort: { d: 3.5, f(t, P) {
+    comfort: { d: 3.5, f: left((t, P) => {
       const k = bump(t, 0, 0.6, 2.8, 3.45), g = bump(t, 0.35, 0.7, 2.45, 2.9), s = Math.sin((t - 0.7) * 5.2);
       P.zoom += 0.13 * k; P.bz += 0.09 * k; P.bx += 0.05 * k; P.ry += 0.12 * k;
-      to(P, 'r', g, 0.40, 0.46 + 0.07 * s, 0.80); to(P, 'l', g, 0.05, 0.28);
+      to(P, 'r', g, 0.54, 0.40 + 0.07 * s, 0.66); P.rm += 0.12 * g; to(P, 'l', g, 0.05, 0.28);
       pity(P, bump(t, 0.1, 0.4, 1.4, 1.9)); P.mc = mix(P.mc, 1, k); joy(P, bump(t, 1.6, 2.0, 2.9, 3.4), 0);
-    }, ev: [[0.7, 'heart', 2], [1.6, 'heart', 2]] },
+    }), ev: [[0.7, 'heart', 2], [1.6, 'heart', 2]] },
     // 2: протянула сердечко на варежках
     offer: { d: 3.6, f(t, P) {
       const k = bump(t, 0.05, 0.5, 2.8, 3.4), g = S(t, 0.6, 1.1) * (1 - S(t, 2.7, 3.2));
@@ -1586,13 +1592,13 @@ const ZEF_ACTS = (() => {
       smile(P, bump(t, 6.4, 6.7, 6.75, 7.0));
     }, ev: [[2.1, 'puff', 3], [5.5, 'puff', 3]] },
     // поработала: вытерла лоб, выдохнула
-    wipe: { d: 3.0, f(t, P) {
+    wipe: { d: 3.0, f: left((t, P) => {
       const k = bump(t, 0.26, 0.56, 1.42, 1.66), m = S(t, 0.58, 1.38);
       arm(P, 'r', bump(t, 0.02, 0.32, 1.3, 1.5), 2.3, 0.3); // заносит руку сверху, а не через глаза
       to(P, 'r', k, mix(-0.17, 0.27, m), 0.985 + 0.02 * Math.sin(m * Math.PI), front(mix(-0.17, 0.27, m), 0.98) + 0.01); P.bx += mix(-0.07, 0.10, m) * k; P.bz -= 0.03 * k;
       pity(P, 0.6 * k); shut(P, bump(t, 0.4, 0.6, 1.2, 1.4)); P.sq -= 0.05 * bump(t, 1.5, 1.8, 1.95, 2.3); P.dn += 0.04 * bump(t, 1.5, 1.8, 1.95, 2.3); P.oo = mix(P.oo, 0.6, bump(t, 1.5, 1.7, 1.95, 2.2));
       smile(P, bump(t, 2.1, 2.35, 2.7, 3.0)); arm(P, 'r', bump(t, 1.36, 1.54, 1.62, 1.95), 1.45, 0.3);
-    }, ev: [[1.35, 'drop', 3], [1.65, 'puff', 2]] },
+    }), ev: [[1.35, 'drop', 3], [1.65, 'puff', 2]] },
     // ---------- о чём заметка ----------
     // праздник: кексик со свечкой, загадала желание, задула, конфетти
     party: { d: 5.2, prop: 'cake', f(t, P) {
@@ -1626,11 +1632,11 @@ const ZEF_ACTS = (() => {
       P.bx += 0.09 * Math.sin(t * 4.6) * k; P.roll += 0.03 * Math.sin(t * 4.6) * k; P.sq += 0.02 * Math.sin(t * 9.2) * k; P.f2y += 0.06 * k * bump(t, 1.2, 1.4, 1.8, 2.0); P.f2p -= 0.4 * k * bump(t, 1.2, 1.4, 1.8, 2.0);
     }, ev: [[0.6, 'heart', 2], [1.5, 'heart', 2]] },
     // воздушный поцелуй
-    kiss: { d: 2.8, f(t, P) {
+    kiss: { d: 2.8, f: left((t, P) => {
       const a = bump(t, 0.05, 0.42, 0.8, 1.05), b = bump(t, 0.85, 1.15, 1.8, 2.3), q = S(t, 0.84, 1.14);
       to(P, 'r', bump(t, 0.05, 0.42, 1.85, 2.35), mix(0.02, 0.44, q), mix(0.61, 0.66, q), mix(front(0, 0.62) + 0.02, 0.80, q)); P.rm += 0.12 * b; shut(P, bump(t, 0.3, 0.5, 0.75, 0.95)); P.oo = mix(P.oo, 0.28, a); P.bz += 0.05 * a;
       P.bz -= 0.03 * b; P.bx += 0.07 * b; P.zoom += 0.05 * b; P.wl = Math.max(P.wl, bump(t, 1.15, 1.28, 1.6, 1.8)); smile(P, bump(t, 1.0, 1.2, 2.3, 2.8)); P.ck = mix(P.ck, 1, a + b); to(P, 'l', bump(t, 0.08, 0.45, 1.85, 2.35), 0.05, 0.28);
-    }, ev: [[1.02, 'kiss', 1], [1.4, 'heart', 2]] },
+    }), ev: [[1.02, 'kiss', 1], [1.4, 'heart', 2]] },
     // читает: глаза бегут по строчкам, «ага!»
     read: { d: 4.8, prop: 'book', f(t, P) {
       const k = bump(t, 0.05, 0.45, 4.2, 4.75), l = clamp((t - 0.7) % 0.95 / 0.8, 0, 1), rd = bump(t, 0.5, 0.7, 2.6, 2.75);
@@ -1647,11 +1653,11 @@ const ZEF_ACTS = (() => {
       smile(P, bump(t, 1.55, 1.75, 2.4, 2.85)); P.bz += 0.13 * bump(t, 1.7, 1.88, 1.92, 2.12);
     } },
     // ловит снежинку на варежку
-    snow: { d: 4.4, f(t, P) {
+    snow: { d: 4.4, f: left((t, P) => {
       const k = bump(t, 0.3, 0.8, 3.4, 4.0), c = bump(t, 1.72, 1.8, 1.84, 2.0);
       gaze(P, bump(t, 0.05, 0.3, 3.3, 3.7), 0.020, mix(0.024, -0.004, S(t, 0.6, 1.8))); P.bz -= 0.10 * bump(t, 0.05, 0.4, 0.9, 1.7); P.bx += 0.07 * k; P.ry += 0.22 * k;
       to(P, 'r', k, 0.60, 0.36 - 0.03 * c, 0.34); P.bl += 0.018 * k; P.br += 0.018 * k; P.oo = mix(P.oo, 0.35, bump(t, 1.7, 1.8, 2.1, 2.4)); smile(P, bump(t, 2.2, 2.6, 3.7, 4.3));
-    }, ev: [[0.15, 'land', 1]] },
+    }), ev: [[0.15, 'land', 1]] },
     // удивилась и обрадовалась
     wow: { d: 2.6, h: 0.14, f(t, P) {
       const k = bump(t, 0.03, 0.2, 1.05, 1.35);
@@ -1733,11 +1739,11 @@ const ZEF_ACTS = (() => {
       arm(P, 'l', b, 2.62 + 0.26 * Math.sin(t * 13), 0.15); arm(P, 'r', b, 2.62 - 0.26 * Math.sin(t * 13), 0.15); joy(P, bump(t, 0.75, 0.95, 2.5, 2.9));
       const h = bump(t, 2.3, 2.7, 3.3, 3.95); P.hug = mix(P.hug, 1, h); joy(P, h, 0); P.roll += 0.04 * Math.sin(t * 4) * h;
     }, ev: [[1.0, 'heart', 3], [1.4, 'ice', 6], [1.95, 'ice', 6], [2.6, 'heart', 3]] },
-    wave: { d: 2.6, f(t, P) {
+    wave: { d: 2.6, f: left((t, P) => {
       const k = bump(t, 0.05, 0.4, 2.0, 2.5);
       arm(P, 'r', k, 2.5 + 0.30 * Math.sin(t * 11), 0.16); P.bx -= 0.07 * k; P.roll += 0.03 * k; P.dn += 0.02 * Math.abs(Math.sin(t * 5.5)) * k;
       joy(P, bump(t, 0.1, 0.35, 2.0, 2.55), 0.75); P.ej *= 1 - 0.55 * bump(t, 0.9, 1.1, 1.4, 1.6);
-    } },
+    }) },
     // прикатилась издалека и затормозила
     enter: { d: 2.1, free: 1, f(t, P, o, C) {
       const s = o.from || -1, D = o.dist || (s < 0 ? C.l : C.r) + 0.85, k = 1 - S(t, 0, 1.25) * 0.85 - S(t, 0.7, 1.5) * 0.15;
@@ -2312,14 +2318,14 @@ void main(){
         const s = i % 2 ? -1 : 1;
         add({ k: 7, x: P.x + s * (0.5 + rand() * 0.25), y: 1.75, z: 0.2, vx: s * 0.03, vy: -0.42, s: 0.13 + rand() * 0.04, t: -i * 0.2, d: 1.9, w: 0.8, sway: rand() * 6 });
       } else if (type === 'land') { // снежинка летит на варежку, лежит и тает
-        const a = at(0.68, 0.40, 0.36);
-        add({ k: 7, x: a[0] + 0.05, y: a[1] + 1.02, z: a[2] + 0.05, vx: 0, vy: -0.62, s: 0.17, d: 3.0, w: 0.9, land: a[1] + 0.02 });
+        const a = at(-0.68, 0.40, 0.36);
+        add({ k: 7, x: a[0] - 0.05, y: a[1] + 1.02, z: a[2] + 0.05, vx: 0, vy: -0.62, s: 0.17, d: 3.0, w: 0.9, land: a[1] + 0.02 });
       } else if (type === 'gift') { // сердечко на протянутых варежках
         const a = at(0, 0.37, 0.88);
         add({ k: 2, x: a[0], y: a[1] + 0.10, z: a[2] + 0.06, vy: 0.035, s: 0.34, d: 2.4, pop: 1 });
       } else if (type === 'kiss') {
-        const a = at(0.03, 0.66, 0.6);
-        add({ k: 2, x: a[0], y: a[1], z: a[2], vx: 0.42, vy: 0.16, vz: 1.1, s: 0.13, grow: 1.5, d: 1.35, r: -0.2, sway: 1 });
+        const a = at(-0.03, 0.66, 0.6);
+        add({ k: 2, x: a[0], y: a[1], z: a[2], vx: -0.42, vy: 0.16, vz: 1.1, s: 0.13, grow: 1.5, d: 1.35, r: 0.2, sway: 1 });
       } else if (type === 'conf') {
         const a = -Math.PI / 2 + (rand() - 0.5) * 2.3, v = 1.7 + rand() * 1.3;
         add({ k: 9, x: P.x + (rand() - 0.5) * 0.5, y: 1.3 + P.y, z: 0.15, vx: Math.sin(a + Math.PI / 2) * v * 0.6, vy: Math.cos(a + Math.PI / 2) * v * 0.55 + 0.6, g: -2.1, drag: 1.5, s: 0.075 + rand() * 0.035, d: 1.5 + rand() * 0.5, r: rand() * 6, w: (rand() - 0.5) * 14, c: rand() });
@@ -2384,11 +2390,11 @@ void main(){
     // раскинет руки у самого края — отъезжает заранее и плавно, чтобы варежка не обрезалась: смотрим движение на треть секунды вперёд
     let to2 = 0;
     if (host && !(act && ACTS[act.k].free)) {
-      const q = room(), z = zoomOf(host), m = prop === 'bell' ? 0.30 : 0.17;
+      const q = room(), z = zoomOf(host), m0 = prop === 'bell' ? 0.30 : 0.17;
       for (let i = 0; i < 4; i++) {
         let Q = P;
         if (i) { Q = AHEAD; for (const k of KEYS) Q[k] = M0[k]; if (act) { const t = T - act.at + i * 0.13; if (t < ACTS[act.k].d) ACTS[act.k].f(t, Q, act.o, q); } }
-        let lo = Q.x - BR, hi = Q.x + BR;
+        let lo = Q.x - BR, hi = Q.x + BR; const m = m0 + 0.3 * Math.max(Q.lm, Q.rm);
         for (const s of [-1, 1]) { const c = armAt(Q, s).c, h = c[1] / BH, x = Q.x + Math.cos(Q.ry) * (c[0] + Q.bx * h * h) + Math.sin(Q.ry) * c[2] + Math.sin(Q.roll) * (HIP + c[1]), y = x * (1 + Math.max(0, Q.z + Math.cos(Q.ry) * c[2]) / DIST); lo = Math.min(lo, y); hi = Math.max(hi, y); }
         const a = Math.max(0, m - lo - q.l / z), b = Math.max(0, hi + m - q.r / z), v = clamp(a && b ? (a - b) / 2 : a - b, -0.34, 0.34);
         if (Math.abs(v) > Math.abs(to2)) to2 = v;
