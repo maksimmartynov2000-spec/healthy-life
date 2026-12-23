@@ -437,22 +437,22 @@ void main(){
   const REST_POSE = ZEF_REST, MOODS = ZEF_MOODS, ACTS = ZEF_ACTS, KEYS = Object.keys(REST_POSE);
   let mood = 'idle', M0 = Object.assign({}, REST_POSE); // настроение плавно переходит
   let P = Object.assign({}, REST_POSE);
-  let act = null, queue = [], scripted = null, fade = null, camZ = 1, pad = 0, edge = [0, 0]; // camZ — камера отъезжает, если в прыжке голова не поместится в поле
+  let act = null, queue = [], scripted = null, fade = null, camZ = 1, pad = 0, padV = 0; // camZ — камера отъезжает, если в прыжке голова не поместится в поле
   let prop = '', flame = 0; // что в руках; горит ли свечка
   const room = () => (host ? { l: host.ox / host.px, r: (host.W - host.ox) / host.px } : { l: 1, r: 2 }); // сколько места слева и справа
 
   // ---------- физика ----------
   const spring = (v) => ({ x: v || 0, v: 0 });
   const step = (s, to, k, d, dt) => { s.v += ((to - s.x) * k - s.v * d) * dt; s.x += s.v * dt; };
-  let sq, bX, bZ, tW, dent, mB, mA, mO, mT, T, // m* — наушники: подпрыгивают вместе, вразнобой, разлетаются, отстают в повороте
+  let sq, bX, bZ, tW, dent, knee, mB, mA, mO, mT, T, // m* — наушники: подпрыгивают вместе, вразнобой, разлетаются, отстают в повороте
     prev, tails, parts, blink, seed, glance, next, trick, bags; // glance — глаза сами чуть перебегают; next, trick — когда чем-нибудь заняться и когда показать трюк
   const PMAX = 90, SNOW = 24;
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // свои случайные: сцена заставки повторяется
   function reset() {
-    sq = spring(); bX = spring(); bZ = spring(); tW = spring(); dent = spring(); dent.p = [0, 0, BR]; dent.n = [0, 0, -1]; dent.on = 0;
+    sq = spring(); bX = spring(); bZ = spring(); tW = spring(); dent = spring(); dent.p = [0, 0, BR]; dent.n = [0, 0, -1]; dent.on = 0; knee = spring();
     mB = spring(); mA = spring(); mO = spring(); mT = spring();
     T = 0; prev = null; parts = []; blink = { at: 1.6, t: -1 }; seed = 20261222; glance = { x: 0, y: 0, tx: 0, ty: 0, at: 2.4 }; next = 4.5; trick = 45; bags = {};
-    act = null; queue = []; scripted = null; fade = null; tails = null; camZ = 1; pad = 0; prop = ''; flame = 0; flip = 1;
+    act = null; queue = []; scripted = null; fade = null; tails = null; soft = null; edge = [0, 0]; go[0] = go[1] = 0; camZ = 1; pad = 0; padV = 0; prop = ''; flame = 0; flip = 1;
   }
   // та же деформация, что в шейдере: где окажется точка тела
   function deform(p) {
@@ -475,7 +475,8 @@ void main(){
     return m;
   }
   const mul = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
-  const inBody = (p) => { const d = deform(p); return mul(RM, [d[0], d[1] + HIP, d[2]]); };
+  const hipY = () => HIP - clamp(P.dn + knee.x, -0.05, 0.30); // присела — тело ниже, коньки на месте
+  const inBody = (p) => { const d = deform(p); return mul(RM, [d[0], d[1] + hipY(), d[2]]); };
 
   let flip = 1; // сердечки — по очереди слева и справа
   function emit(type, n) {
@@ -506,8 +507,8 @@ void main(){
         const s = i % 2 ? -1 : 1, a = at(0.30 * s, 1.0, 0.24);
         add({ k: 5, x: a[0] + 0.04 * s, y: a[1], z: a[2], vx: s * (0.35 + rand() * 0.25), vy: 0.7 + rand() * 0.3, g: -3.2, s: 0.10, t: -i * 0.09, d: 0.75 });
       } else if (type === 'puff') {
-        const a = at(0.02, FACE - 0.15, BR + 0.06), c = Math.cos(P.ry), n = Math.sin(P.ry), v = 0.36 + rand() * 0.2;
-        add({ k: 6, x: a[0], y: a[1], z: a[2] + 0.05, vx: n * v + (0.26 + rand() * 0.16) * (i % 2 ? -1 : 1) * c, vy: 0.02 + rand() * 0.08, vz: c * v * 0.6, s: 0.10 + rand() * 0.05, grow: 1.1, t: -i * 0.08, d: 0.95, r: (rand() - 0.5) * 0.8, soft: 0.8 });
+        const a = at(0.02, FACE - 0.19, BR + 0.06), c = Math.cos(P.ry), n = Math.sin(P.ry), v = 0.36 + rand() * 0.2;
+        add({ k: 6, x: a[0], y: a[1], z: a[2] + 0.05, vx: n * v + (0.26 + rand() * 0.16) * (i % 2 ? -1 : 1) * c, vy: -0.16 + rand() * 0.08, vz: c * v * 0.6, s: 0.10 + rand() * 0.05, grow: 1.1, t: -i * 0.08, d: 0.95, r: (rand() - 0.5) * 0.8, soft: 0.8 });
       } else if (type === 'steam') {
         const a = at((i ? 0.03 : -0.03), 0.46, 0.62);
         add({ k: 6, x: a[0], y: a[1], z: a[2], vx: 0.03 * (i ? 1 : -1), vy: 0.24, s: 0.07, grow: 0.9, t: -i * 0.18, d: 1.1, r: rand(), soft: 0.55, sway: rand() * 6 });
@@ -518,7 +519,7 @@ void main(){
         const a = at(0.68, 0.40, 0.36);
         add({ k: 7, x: a[0] + 0.05, y: a[1] + 1.02, z: a[2] + 0.05, vx: 0, vy: -0.62, s: 0.17, d: 3.0, w: 0.9, land: a[1] + 0.02 });
       } else if (type === 'gift') { // сердечко на протянутых варежках
-        const a = at(0, 0.46, 0.86);
+        const a = at(0, 0.37, 0.88);
         add({ k: 2, x: a[0], y: a[1] + 0.10, z: a[2] + 0.06, vy: 0.035, s: 0.34, d: 2.4, pop: 1 });
       } else if (type === 'kiss') {
         const a = at(0.03, 0.66, 0.6);
@@ -543,6 +544,8 @@ void main(){
   const IDLE = ['look', 'tilt', 'scarf', 'shuffle', 'muff', 'hum', 'warm', 'toe', 'wink', 'kick', 'snow', 'cheek', 'aww'], TRICKS = ['spin', 'hop', 'turn', 'swan', 'dance', 'glide', 'leap'];
   let temper = null; // чем занята сегодня: {idle: [ещё мелочи], calm: не показывать трюки}
 
+  const AHEAD = Object.assign({}, REST_POSE); // поза, какой она будет чуть позже
+
   function advance(dt) { // один шаг времени
     T += dt;
     // настроение — плавно
@@ -561,8 +564,9 @@ void main(){
       const t = T - act.at, A = ACTS[act.k];
       if (A.ev) for (const e of A.ev) if (t >= e[0] && t - dt < e[0]) emit(e[1], e[2]);
       A.f(Math.min(t, A.d), P, act.o, room());
+      for (const k of KEYS) AHEAD[k] = M0[k]; A.f(Math.min(t + 0.1, A.d), AHEAD, act.o, room()); go[0] = (AHEAD.x - P.x) * 10; go[1] = (AHEAD.z - P.z) * 10; // куда поедет в следующий миг: туда заранее смотрят коньки
       flame = A.flame && t > A.flame[0] && t < A.flame[1] ? Math.min(1, (t - A.flame[0]) * 5, (A.flame[1] - t) * 9) : 0;
-      if (t >= A.d) { act = null; flame = 0; next = T + 4.6 + rand() * 2.8; }
+      if (t >= A.d) { go[0] = go[1] = 0; act = null; flame = 0; next = T + 4.6 + rand() * 2.8; }
     } else if (idleOn && T > next) { // сама себя развлекает: мелочь каждые 5–8 секунд, трюк — примерно раз в минуту
       if (mood === 'sleep' || mood === 'watch') next = T + 3;
       else {
@@ -581,19 +585,25 @@ void main(){
       const k = 1 - S(T, fade.t, fade.t + 0.26);
       if (k <= 0) fade = null; else for (const q of KEYS) P[q] += (fade.from[q] - P[q]) * k;
     }
-    // раскинула руки у самого края — чуть отъезжает, чтобы варежка не обрезалась
-    if (host && hands[0] && !(act && ACTS[act.k].free)) {
-      const q = room(), z = zoomOf(host), m = prop === 'bell' ? 0.30 : 0.18, lo = Math.min(hands[0][0], hands[1][0], P.x - BR) - m - pad, hi = Math.max(hands[0][0], hands[1][0], P.x + BR) + m - pad;
-      const vl = clamp((lo - edge[0]) / dt, -6, 0) * 0.05, vh = clamp((hi - edge[1]) / dt, 0, 6) * 0.05; edge[0] = lo; edge[1] = hi; // рука летит к краю — отъезжаем заранее
-      const a = Math.max(0, -q.l / z - lo - vl), b = Math.max(0, hi + vh - q.r / z);
-      const to = clamp(a && b ? (a - b) / 2 : a - b, -0.34, 0.34);
-      pad += (to - pad) * (1 - Math.exp(-dt * (Math.abs(to) > Math.abs(pad) ? 26 : 7)));
-    } else pad *= Math.exp(-dt * 11);
+    // раскинет руки у самого края — отъезжает заранее и плавно, чтобы варежка не обрезалась: смотрим движение на треть секунды вперёд
+    let to2 = 0;
+    if (host && !(act && ACTS[act.k].free)) {
+      const q = room(), z = zoomOf(host), m = prop === 'bell' ? 0.30 : 0.17;
+      for (let i = 0; i < 4; i++) {
+        let Q = P;
+        if (i) { Q = AHEAD; for (const k of KEYS) Q[k] = M0[k]; if (act) { const t = T - act.at + i * 0.13; if (t < ACTS[act.k].d) ACTS[act.k].f(t, Q, act.o, q); } }
+        let lo = Q.x - BR, hi = Q.x + BR;
+        for (const s of [-1, 1]) { const c = armAt(Q, s).c, h = c[1] / BH, x = Q.x + Math.cos(Q.ry) * (c[0] + Q.bx * h * h) + Math.sin(Q.ry) * c[2] + Math.sin(Q.roll) * (HIP + c[1]), y = x * (1 + Math.max(0, Q.z + Math.cos(Q.ry) * c[2]) / DIST); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+        const a = Math.max(0, m - lo - q.l / z), b = Math.max(0, hi + m - q.r / z), v = clamp(a && b ? (a - b) / 2 : a - b, -0.34, 0.34);
+        if (Math.abs(v) > Math.abs(to2)) to2 = v;
+      }
+    }
+    const pk = Math.abs(to2) > Math.abs(pad) ? 17 : 6; padV += (pk * pk * (to2 - pad) - 2 * pk * padV) * dt; pad += padV * dt;
     P.x += pad;
     const top = host ? Math.min(host.oy / host.px, host.o.roof || 9) : 9, h = act && T - act.at > (ACTS[act.k].h0 || 0) && ACTS[act.k].h || 0;
     camZ += ((h ? Math.min(1, top / (2.22 + h)) : 1) - camZ) * (1 - Math.exp(-dt * 9));
     // инерция: ускорение фигуры гнёт и сжимает мягкое тело
-    let out = 0;
+    let out = 0, push = null;
     if (prev && (Math.abs(P.x - prev.x) > 0.35 || Math.abs(P.y - prev.y) > 0.6)) { // появилась в другом месте (выезд из-за края): переносим и шарф, без рывка
       const dx = P.x - prev.x, dy = P.y - prev.y, dz = P.z - prev.z;
       if (tails) for (const t of tails) for (const n of t.q) for (const v of [n.p, n.o]) { v[0] += dx; v[1] += dy; v[2] += dz; }
@@ -606,18 +616,22 @@ void main(){
       bX.v -= side * 1.5 * dt; bZ.v -= (ax * s + az * c) * 1.5 * dt; sq.v -= ay * 0.55 * dt; tW.v -= aw * 0.12 * dt;
       mB.v -= ay * 0.12 * dt; mA.v -= side * 0.16 * dt; mT.v -= aw * 0.012 * dt;
       out = Math.min(0.03, w * w * 0.00022);
+      if (prev.y > 0.012 && P.y <= 0.012 && prev.vy < -0.5) knee.v += Math.min(3.2, -prev.vy); // приземлилась — колени пружинят
+      push = [-side * 0.5, -ay * 0.35, 0]; // руки тяжелее воздуха: отстают в прыжке и на приземлении
+      P.lx += clamp(w * 0.0035, -0.016, 0.016); // в повороте глаза смотрят туда раньше тела
       prev.vx = vx; prev.vy = vy; prev.vz = vz; prev.w = w;
     } else prev = { vx: 0, vy: 0, vz: 0, w: 0 };
     prev.x = P.x; prev.y = P.y; prev.z = P.z; prev.ry = P.ry;
     const sv = sq.v, bv = bX.v;
     step(sq, P.sq - 0.09 * dent.on, 210, 10.5, dt); step(bX, P.bx, 120, 8.5, dt); step(bZ, P.bz, 120, 8.5, dt); step(tW, P.tw, 150, 9, dt);
+    step(knee, 0, 250, 15, dt); knee.x = clamp(knee.x, -0.03, 0.16);
     step(dent, dent.on ? 0.17 : 0, dent.on ? 260 : 190, dent.on ? 22 : 7.5, dt);
     mB.v -= (sq.v - sv) * 0.28; mA.v -= (bX.v - bv) * 0.16; // наушники тяжелее меха: отстают от тела
     step(mB, P.mu, 230, 10, dt); step(mA, 0, 210, 9, dt); step(mO, out, 160, 10, dt); step(mT, 0, 150, 8, dt);
     mB.x = clamp(mB.x, -0.05, 0.09); mA.x = clamp(mA.x, -0.04, 0.04); mO.x = clamp(mO.x, -0.02, 0.05); mT.x = clamp(mT.x, -0.05, 0.05);
     sq.x = clamp(sq.x, -0.34, 0.26); bX.x = clamp(bX.x, -0.5, 0.5); bZ.x = clamp(bZ.x, -0.5, 0.5); tW.x = clamp(tW.x, -0.8, 0.8);
     RM = rootMatrix(P);
-    limbs();
+    limbs(dt, push);
     scarfStep(dt);
     // частицы
     for (const p of parts) {
@@ -639,40 +653,88 @@ void main(){
   const basis = (X, Y, Z, w) => new Float32Array([X[0], X[1], X[2], 0, Y[0], Y[1], Y[2], 0, Z[0], Z[1], Z[2], 0, w[0], w[1], w[2], 1]);
   let LM = { tubes: [], boots: [], mitts: [] }; // готовые конечности этого кадра
   const hands = [[0, 0, 0], [0, 0, 0]]; // где середины варежек: левая, правая
-  function limbs() {
+  const LEG = 0.345, EDGE = [[0, 0.012, 0.13], [0, 0, 0], [0, 0.006, -0.16]]; // длина ножки; носок, середина и пятка лезвия
+  // по пути от a к b — вокруг тела, а не сквозь него: по углу, удалению и высоте
+  const around = (a, b, k) => {
+    const A = Math.atan2(a[0], a[2]), B = Math.atan2(b[0], b[2]), q = A + (B - A) * k, r = mix(Math.hypot(a[0], a[2]), Math.hypot(b[0], b[2]), k);
+    return [Math.sin(q) * r, mix(a[1], b[1], k), Math.cos(q) * r];
+  };
+  // направление плавно поворачивается от a к b (кисть не перещёлкивает, даже если рука разворачивается почти назад)
+  const veer = (a, b, k) => {
+    const d = clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1);
+    if (d < -0.9) { const m = norm([a[0] + b[0], a[1] + b[1], a[2] + b[2] + 1]); return k < 0.5 ? veer(a, m, k * 2) : veer(m, b, k * 2 - 1); }
+    const th = Math.acos(d), n = Math.sin(th);
+    if (n < 1e-3) return k < 0.5 ? a : b;
+    const u = Math.sin((1 - k) * th) / n, v = Math.sin(k * th) / n;
+    return [a[0] * u + b[0] * v, a[1] * u + b[1] * v, a[2] * u + b[2] * v];
+  };
+  // где в позе Q должна быть рука (в осях тела): c — середина варежки, d — куда она смотрит, e — локоть, h — куда большой палец
+  function armAt(Q, s) {
+    const n = s < 0 ? 'l' : 'r', up = Q[n + 'r'], fw = Q[n + 'f'], base = [s * (BR - 0.045), SHOULDER, 0.05], L = 0.36 + 0.25 * S(up, 1.8, 2.55); // поднятая рука тянется: выше щёк
+    const su = Math.sin(up), cu = Math.cos(up), ln = 1 / Math.sqrt(1 + fw * fw * 0.5), high = S(up, 0.5, 1.4);
+    // свободная рука: плечо → локоть → запястье
+    const w = [base[0] + s * su * L * ln + s * 0.05, base[1] - cu * L * ln, base[2] + fw * L * ln];
+    let e = [base[0] + s * (su * mix(0.42, 0.5, high) * L + mix(0.035, 0.10, high)), base[1] - cu * mix(0.60, 0.42, high) * L - 0.055, base[2] + fw * 0.35 * L + 0.03]; // опущенная рука расходится колоколом, поднятая — дугой
+    let d = norm([w[0] - e[0], w[1] - e[1], w[2] - e[2]]), c = [w[0] + d[0] * 0.12, w[1] + d[1] * 0.12, w[2] + d[2] * 0.12], h = [mix(-0.35 * s, -0.55 * s, high), high, 1 - 0.85 * high];
+    const reach = (pt, k) => { // к точке у тела; локоть — сбоку, чтобы рука огибала тело
+      if (k <= 0.001) return;
+      const g = [s * (BR + 0.15 + 0.10 * S(pt[1], 0.5, 0.9) * S(Math.abs(pt[0]), 0.3, 0.6)), mix(SHOULDER, pt[1], 0.35) - 0.10, clamp(pt[2] * 0.62, 0.06, 0.52)];
+      const q = clamp(Q[n + 'q'], 0, 1); if (q) { g[0] = mix(g[0], s * (Math.abs(pt[0]) + 0.34), q); g[1] = mix(g[1], pt[1] - 0.05, q); g[2] = mix(g[2], pt[2] * 0.66, q); }
+      c = around(c, pt, k); e = around(e, g, k); d = veer(d, norm([pt[0] - g[0], pt[1] - g[1], pt[2] - g[2]]), k);
+      const h2 = [-0.7 * s, 0.75, 0.15]; h = h.map((v, i) => mix(v, h2[i], k));
+    };
+    reach([Q[n + 'u'] * s, Q[n + 'v'], Q[n + 'w']], clamp(Q[n + 'k'], 0, 1));
+    reach([s * 0.075, SHOULDER - 0.055 + s * 0.045, BR + 0.075 + s * 0.014], clamp(Q.hug, 0, 1));
+    const th = clamp(Q[n + 't'], 0, 1); if (th) h = h.map((v, i) => mix(v, i === 1 ? 1 : 0, th)); // большой палец вверх
+    return { base, c, d, e, h };
+  }
+  // руки мягкие: варежка догоняет своё место на пружине, чуть перелетает и успокаивается; левая и правая — чуть вразнобой
+  const go = [0, 0];
+  const gauge = { ice: 0, deep: 0 }; // для проверок: низ коньков надо льдом, варежка в теле (насколько глубоко)
+  let soft = null, edge = [0, 0]; // go — скорость, с какой поедет; edge — на сколько довёрнут каждый конёк, чтобы лезвие ехало вдоль хода, а не боком
+  function limbs(dt, push) {
     const tubes = [], boots = [], mitts = [];
+    if (!soft) soft = [null, null];
     [-1, 1].forEach((s, side) => {
-      const n = s < 0 ? 'l' : 'r', up = P[n + 'r'], fw = P[n + 'f'], base = [s * (BR - 0.045), SHOULDER, 0.05], L = 0.36 + 0.25 * S(up, 1.8, 2.55); // поднятая рука тянется: выше щёк
-      const su = Math.sin(up), cu = Math.cos(up), ln = 1 / Math.sqrt(1 + fw * fw * 0.5);
-      // свободная рука: плечо → локоть → запястье; hint — куда смотрит большой палец
-      let hand = [base[0] + s * su * L * ln + s * 0.05, base[1] - cu * L * ln, base[2] + fw * L * ln], elb = null;
-      const high = S(up, 0.5, 1.4); let hint = [mix(-0.35 * s, -0.55 * s, high), high, 1 - 0.85 * high];
-      elb = [base[0] + s * (su * mix(0.42, 0.5, high) * L + mix(0.035, 0.10, high)), base[1] - cu * mix(0.60, 0.42, high) * L - 0.055, base[2] + fw * 0.35 * L + 0.03]; // опущенная рука расходится колоколом, поднятая — дугой
-      const reach = (pt, k) => { // к точке у тела; локоть — сбоку, чтобы рука огибала тело, а не проходила насквозь
-        if (k <= 0.001) return;
-        const e = [s * (BR + 0.15 + 0.10 * S(pt[1], 0.5, 0.9) * S(Math.abs(pt[0]), 0.3, 0.6)), mix(SHOULDER, pt[1], 0.35) - 0.10, clamp(pt[2] * 0.62, 0.06, 0.52)];
-        const q = clamp(P[n + 'q'], 0, 1); if (q) { e[0] = mix(e[0], s * (Math.abs(pt[0]) + 0.34), q); e[1] = mix(e[1], pt[1] - 0.05, q); e[2] = mix(e[2], pt[2] * 0.66, q); }
-        const d = norm([pt[0] - e[0], pt[1] - e[1], pt[2] - e[2]]), w = [pt[0] - d[0] * 0.12, pt[1] - d[1] * 0.12, pt[2] - d[2] * 0.12];
-        for (let i = 0; i < 3; i++) { hand[i] = mix(hand[i], w[i], k); elb[i] = mix(elb[i], e[i], k); }
-        const h2 = [-0.7 * s, 0.75, 0.15]; hint = hint.map((v, i) => mix(v, h2[i], k));
-      };
-      reach([P[n + 'u'] * s, P[n + 'v'], P[n + 'w']], clamp(P[n + 'k'], 0, 1));
-      reach([s * 0.075, SHOULDER - 0.055 + s * 0.045, BR + 0.075 + s * 0.014], clamp(P.hug, 0, 1));
-      const A = inBody(base), C = inBody(elb), E = inBody(hand), Y = norm([E[0] - C[0], E[1] - C[1], E[2] - C[2]]);
+      const n = s < 0 ? 'l' : 'r', a = armAt(P, s), q = soft[side] || (soft[side] = { p: a.c.slice(), v: [0, 0, 0], t: a.c.slice() }), w = side ? 31 : 28, z = 0.62;
+      if (dt) {
+        for (let i = 0; i < 3; i++) {
+          const vt = clamp((a.c[i] - q.t[i]) / dt, -9, 9);
+          q.v[i] += (w * w * (a.c[i] - q.p[i]) + 2 * z * w * (vt - q.v[i]) + (push ? push[i] : 0)) * dt; q.p[i] += q.v[i] * dt;
+          const o = clamp(q.p[i] - a.c[i], -0.16, 0.16); q.p[i] = a.c[i] + o;
+        }
+        q.t = a.c.slice();
+      }
+      const o = [q.p[0] - a.c[0], q.p[1] - a.c[1], q.p[2] - a.c[2]], c = q.p, r = Math.hypot(c[0], c[2]);
+      if (c[1] > 0.02 && c[1] < BH && r < BR + 0.05 && r > 0.01) { const k = Math.min(1.35, (BR + 0.05) / r) - 1; c[0] += c[0] * k; c[2] += c[2] * k; } // перелёт — не в тело
+      const hand = [c[0] - a.d[0] * 0.12, c[1] - a.d[1] * 0.12, c[2] - a.d[2] * 0.12], elb = [a.e[0] + o[0] * 0.4, a.e[1] + o[1] * 0.4, a.e[2] + o[2] * 0.4];
+      const A = inBody(a.base), C = inBody(elb), E = inBody(hand), M = inBody(c), Y = norm([M[0] - E[0], M[1] - E[1], M[2] - E[2]]);
       tubes.push({ a: A, c: C, e: E, r0: 0.056, r1: 0.046 });
-      hint = turnV(hint); const dt = hint[0] * Y[0] + hint[1] * Y[1] + hint[2] * Y[2]; let X = [hint[0] - Y[0] * dt, hint[1] - Y[1] * dt, hint[2] - Y[2] * dt];
+      const hint = turnV(a.h), dh = hint[0] * Y[0] + hint[1] * Y[1] + hint[2] * Y[2]; let X = [hint[0] - Y[0] * dh, hint[1] - Y[1] * dh, hint[2] - Y[2] * dh];
       if (Math.hypot(X[0], X[1], X[2]) < 0.05) X = turnV([0, 0, 1]); X = norm(X);
-      const mw = [E[0] - Y[0] * 0.012, E[1] - Y[1] * 0.012, E[2] - Y[2] * 0.012];
-      mitts.push(basis(X, Y, cross3(X, Y), mw)); hands[side] = [E[0] + Y[0] * 0.12, E[1] + Y[1] * 0.12, E[2] + Y[2] * 0.12];
+      const big = 1 + P[n + 'm'], fist = clamp(P[n + 't'], 0, 1), by = (v, q) => [v[0] * big * q, v[1] * big * q, v[2] * big * q];
+      mitts.push(basis(by(X, 1 + 0.42 * fist), by(Y, 1 - 0.14 * fist), by(cross3(X, Y), 1), // «класс»: кулачок, палец длиннее
+        [E[0] - Y[0] * 0.012, E[1] - Y[1] * 0.012, E[2] - Y[2] * 0.012])); hands[side] = [E[0] + Y[0] * 0.12, E[1] + Y[1] * 0.12, E[2] + Y[2] * 0.12];
       // ботинок: носок вверх (p), разворот (a), место; всё — в осях фигуры
-      const o = s < 0 ? 'f1' : 'f2', a = P[o + 'a'], p = P[o + 'p'], ca = Math.cos(a), sa = Math.sin(a), cp = Math.cos(p), sp = Math.sin(p);
-      const cr = Math.cos(P[o + 'r']), sr = Math.sin(P[o + 'r']), lean = (x, y, z) => turnV([x * cr + y * sr, y * cr - x * sr, z]);
-      const m = basis(lean(ca, 0, -sa), lean(-sa * sp, cp, -ca * sp), lean(sa * cp, sp, ca * cp), mul(RM, [s * 0.165 + P[o + 'x'], P[o + 'y'], P[o + 'z'] + 0.02]));
+      const f = s < 0 ? 'f1' : 'f2';
+      if (dt) {
+        const v = Math.hypot(go[0], go[1]); let to = 0;
+        if (v > 0.2 && P[f + 'y'] < 0.05 && P.y < 0.02) { to = Math.atan2(go[0], go[1]) - P.ry - P[f + 'a']; to -= Math.round(to / Math.PI) * Math.PI; to = clamp(to, -1, 1) * S(v, 0.15, 0.6) * (1 - P.sk); }
+        edge[side] += (to - edge[side]) * (1 - Math.exp(-dt * 20));
+      }
+      const t = P[f + 'a'] + edge[side], p = P[f + 'p'], ca = Math.cos(t), sa = Math.sin(t), cp = Math.cos(p), sp = Math.sin(p);
+      const cr = Math.cos(P[f + 'r']), sr = Math.sin(P[f + 'r']), lean = (x, y, z) => turnV([x * cr + y * sr, y * cr - x * sr, z]);
+      const m = basis(lean(ca, 0, -sa), lean(-sa * sp, cp, -ca * sp), lean(sa * cp, sp, ca * cp), mul(RM, [s * 0.165 + P[f + 'x'], P[f + 'y'], P[f + 'z'] + 0.02]));
+      const low = Math.min(...EDGE.map((e) => m[5] * e[1] + m[9] * e[2] + m[13])); if (low < 0) m[13] -= low; // лезвие стоит на льду, а не под ним
+      const hip = inBody([s * 0.155, 0.09, 0]); let ank = mul(m, [0, 0.29, -0.035]), l = Math.hypot(hip[0] - ank[0], hip[1] - ank[1], hip[2] - ank[2]);
+      if (l > LEG + 0.05) { const k = 1 - (LEG + 0.05) / l; for (let i = 0; i < 3; i++) m[12 + i] += (hip[i] - ank[i]) * k; ank = mul(m, [0, 0.29, -0.035]); l = LEG + 0.05; } // нога не резиновая
       boots.push(m);
-      const ank = mul(m, [0, 0.29, -0.035]), hip = inBody([s * 0.155, 0.09, 0]), bend = turnV([0, 0, 0.035 + 0.5 * Math.max(0, 0.30 - Math.hypot(hip[0] - ank[0], hip[1] - ank[1], hip[2] - ank[2]))]);
+      const kn = 0.03 + 1.7 * Math.sqrt(Math.max(0, LEG * LEG - l * l) / 4), bend = turnV([s * 0.22 * kn, 0, kn]); // колено — вперёд и чуть наружу
       tubes.push({ a: hip, c: [(hip[0] + ank[0]) / 2 + bend[0], (hip[1] + ank[1]) / 2 + bend[1], (hip[2] + ank[2]) / 2 + bend[2]], e: ank, r0: 0.060, r1: 0.052 });
     });
     LM = { tubes, boots, mitts };
+    gauge.ice = Math.min(...boots.map((m) => Math.min(...EDGE.map((e) => m[5] * e[1] + m[9] * e[2] + m[13]))));
+    gauge.deep = Math.max(...soft.map((q) => (q.p[1] > 0.03 && q.p[1] < BH - 0.04 ? BR - Math.hypot(q.p[0], q.p[2]) : -1)));
   }
 
   // концы шарфа: у каждого 6 звеньев, висят из узла; длинный — спереди
@@ -792,7 +854,7 @@ void main(){
     gl.uniform1f(u.uAlpha, clamp(P.al, 0, 1)); gl.uniform1f(u.uRd, clamp((host.H - host.oy) / host.px, 0.2, 0.95));
     tailMesh();
     gl.bindBuffer(gl.ARRAY_BUFFER, G.tail.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, G.tailV);
-    const bodyM = new Float32Array(RM), hp = mul(RM, [0, HIP, 0]);
+    const bodyM = new Float32Array(RM), hp = mul(RM, [0, hipY(), 0]);
     bodyM[12] = hp[0]; bodyM[13] = hp[1]; bodyM[14] = hp[2];
     // отражение во льду, потом сама Мелли; у отражения сначала только глубина — чтобы прозрачность не складывалась
     for (const pass of [0, 1, 2]) {
@@ -1070,7 +1132,7 @@ void main(){
     get steady() { return hot && !settle; }, // разогрелась: можно начинать движение
     get held() { return !!held; },
     run() { held = null; last = 0; kick(); },
-    stats: () => (!sq ? { T: 0, raf: !!raf } : { T, x: P.x, y: P.y, ry: P.ry, sq: sq.x, bx: bX.x, dent: dent.x, pad, left: Math.min(hands[0][0], hands[1][0]), room: room().l, parts: parts.length, raf: !!raf, calm: half, w: cv ? cv.width : 0, h: cv ? cv.height : 0 }),
+    stats: () => (!sq ? { T: 0, raf: !!raf } : { T, x: P.x, y: P.y, ry: P.ry, sq: sq.x, bx: bX.x, dent: dent.x, pad, ice: gauge.ice, deep: gauge.deep, left: Math.min(hands[0][0], hands[1][0]), room: room().l, parts: parts.length, raf: !!raf, calm: half, w: cv ? cv.width : 0, h: cv ? cv.height : 0 }),
   };
   return api;
 })();

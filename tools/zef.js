@@ -92,15 +92,15 @@ async function shot(page, o) {
     console.log('.work/zef.png');
   }
   if (what === 'strip') { // раскадровка движений: по строке на движение
-    const items = (process.argv[3] || '').split(/\s+/).filter(Boolean), N = +(process.argv[4] || 10), H = +(process.argv[5] || 210), rows = [];
-    await page.setViewportSize({ width: Math.round(N * (H * 0.86 + 4) + 16), height: 900 });
+    const items = (process.argv[3] || '').split(/\s+/).filter(Boolean), N = +(process.argv[4] || 10), H = +(process.argv[5] || 210), WD = 1.06, rows = [];
+    await page.setViewportSize({ width: Math.round(N * (H * WD + 4) + 16), height: 900 });
     const D = await page.evaluate(() => { const o = {}; for (const k in ZEF_ACTS) o[k] = ZEF_ACTS[k].d; return o; });
     for (const it of items) {
       const [k, mood] = it.split('/'), px = H / 2.5;
       let r = '';
       for (let i = 0; i < N; i++) {
         const t = D[k] * (i + 0.5) / N;
-        r += '<div><i>' + t.toFixed(2) + '</i><img src="' + await shot(page, { mood: mood || 'idle', act: k, t, W: H * 0.86, H, px, ox: H * 0.43, oy: H - 0.3 * px, type: 'image/png' }) + '"></div>';
+        r += '<div><i>' + t.toFixed(2) + '</i><img src="' + await shot(page, { mood: mood || 'idle', act: k, t, W: H * WD, H, px, ox: H * WD / 2, oy: H - 0.3 * px, type: 'image/png' }) + '"></div>';
       }
       rows.push('<h4>' + it + ' · ' + D[k] + ' с</h4><section>' + r + '</section>');
     }
