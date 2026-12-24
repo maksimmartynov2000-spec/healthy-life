@@ -891,6 +891,26 @@ async function scenarios() {
   await P.setInputFiles('#file', file); await P.waitForTimeout(350);
   ok((await P.textContent('#toast')).includes('не похож'), 'испорченный файл не принимается');
   await T.close();
+  // часы телефона спешили, потом их поправили: прежняя копия не возвращает исправленное
+  T = await open([1470, 956], { doc: demo(10, NOW), mouse: true, tag: 'часы спешили' }); P = T.page;
+  await P.evaluate(() => { const real = Date.now; window.__ahead = (ms) => { Date.now = () => real() + ms; }; window.__ahead(2 * 86400000); });
+  await T.rate('food', 3);
+  await P.evaluate(() => { setFactor(todayStr(), 'fStress01', 3); renameGroup('gLife001', 'Дела'); setPetName('Зефирка'); });
+  await T.tap('.tab[data-id="set"]');
+  const [dl2] = await Promise.all([P.waitForEvent('download', { timeout: 5000 }), T.tap('[data-a="save"]')]);
+  await dl2.saveAs(file);
+  await P.evaluate(() => window.__ahead(0));
+  await T.tap('.tab[data-id="today"]'); await P.waitForTimeout(800);
+  await T.rate('food', 9);
+  await P.evaluate(() => { Cheer.closeMile(); setFactor(todayStr(), 'fStress01', 1); renameGroup('gLife001', 'Жизнь'); setPetName('Мелли'); refresh(); });
+  await P.waitForTimeout(1300); await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(350);
+  await T.tap('.tab[data-id="set"]');
+  await P.setInputFiles('#file', file); await P.waitForTimeout(450);
+  ok((await P.textContent('.sheet .hint')).includes('менять нечего'), 'прежняя копия: менять нечего');
+  await P.evaluate((t) => { importDoc(parseBackup(t)); }, fs.readFileSync(file, 'utf8'));
+  doc = await T.doc();
+  eq([doc.days[TODAY].food, doc.days[TODAY].f.fStress01, doc.groups.gLife001.name, doc.pet.name], [9, 1, 'Жизнь', 'Мелли'], 'исправленные оценка, фактор, группа и имя остались');
+  await T.close();
   // запасные копии на устройстве
   T = await open(PHONE, { doc: demo(10, NOW), tag: 'запасные копии' }); P = T.page;
   await T.rate('food', 7);

@@ -55,11 +55,12 @@ function undoLast() {
 }
 
 // ---------- день ----------
+const touch = (x) => { x.u = Core.stamp(x.u, Date.now()); }; // записали правку: отметка позже прежней
 function dayEdit(d, fn) {
   mutate((doc) => {
     const x = doc.days[d] || (doc.days[d] = Core.emptyDay());
     fn(x);
-    x.u = Date.now();
+    touch(x);
   });
 }
 const canEdit = (d) => d <= todayStr(); // на будущие дни оценки не ставятся
@@ -118,36 +119,36 @@ function saveFactor(id, o) {
     const f = doc.factors[id];
     if (!f) return;
     if (f.d) { delete f.d; delete f.to; f.o = Core.nextOrder(doc.factors); }
-    f.name = o.name.trim().slice(0, 40); f.emo = Core.firstGlyph(o.emo); f.g = ensureGroup(doc, o.group); f.k = o.k === 'lv' ? 'lv' : 'yn'; f.u = Date.now();
+    f.name = o.name.trim().slice(0, 40); f.emo = Core.firstGlyph(o.emo); f.g = ensureGroup(doc, o.group); f.k = o.k === 'lv' ? 'lv' : 'yn'; touch(f);
   });
 }
 function removeFactor(id) {
   const f = DOC.factors[id];
   if (!f) return;
-  mutate((doc) => { doc.factors[id].d = 1; doc.factors[id].u = Date.now(); }, '«' + f.name + '» убран из списка',
-    (doc) => { const x = doc.factors[id]; if (x) { delete x.d; x.u = Date.now(); } });
+  mutate((doc) => { doc.factors[id].d = 1; touch(doc.factors[id]); }, '«' + f.name + '» убран из списка',
+    (doc) => { const x = doc.factors[id]; if (x) { delete x.d; touch(x); } });
 }
 function renameGroup(id, name) {
-  mutate((doc) => { const g = doc.groups[id]; if (g) { g.name = name.trim().slice(0, 30); g.u = Date.now(); } });
+  mutate((doc) => { const g = doc.groups[id]; if (g) { g.name = name.trim().slice(0, 30); touch(g); } });
 }
 function removeGroup(id) {
   const g = DOC.groups[id];
   if (!g) return;
   const own = Object.values(DOC.factors).filter((f) => f.g === id).map((f) => f.id);
   mutate((doc) => {
-    doc.groups[id].d = 1; doc.groups[id].u = Date.now();
-    for (const f of Object.values(doc.factors)) if (f.g === id) { f.g = ''; f.u = Date.now(); }
+    doc.groups[id].d = 1; touch(doc.groups[id]);
+    for (const f of Object.values(doc.factors)) if (f.g === id) { f.g = ''; touch(f); }
   }, 'Группа «' + g.name + '» убрана', (doc) => {
     if (!doc.groups[id]) return;
-    delete doc.groups[id].d; doc.groups[id].u = Date.now();
-    for (const x of own) { const f = doc.factors[x]; if (f && !f.g) { f.g = id; f.u = Date.now(); } }
+    delete doc.groups[id].d; touch(doc.groups[id]);
+    for (const x of own) { const f = doc.factors[x]; if (f && !f.g) { f.g = id; touch(f); } }
   });
 }
 function setPetName(name) {
-  mutate((doc) => { doc.pet = { name: name.trim().slice(0, 20) || Core.PET, u: Date.now() }; });
+  mutate((doc) => { doc.pet = { name: name.trim().slice(0, 20) || Core.PET, u: Core.stamp(doc.pet.u, Date.now()) }; });
 }
 function setCheer(on) {
-  mutate((doc) => { doc.set = { cheer: on ? 1 : 0, u: Date.now() }; });
+  mutate((doc) => { doc.set = { cheer: on ? 1 : 0, u: Core.stamp(doc.set.u, Date.now()) }; });
 }
 
 // ---------- фразы без повторов ----------

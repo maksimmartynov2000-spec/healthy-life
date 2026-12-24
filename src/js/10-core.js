@@ -71,6 +71,9 @@ const Core = (() => {
     } catch (e) { /* возьмём по-простому */ }
     return Array.from(s)[0] || '';
   }
+  // Отметка времени для новой правки: всегда позже прежней отметки этой записи, даже если часы устройства раньше спешили,
+  // — иначе при восстановлении старая копия победила бы исправленное.
+  const stamp = (was, nowMs) => Math.max(nowMs, num(was) + 1);
   // Единый вид журнала: всё лишнее и испорченное отбрасывается, ничего не падает.
   function clean(doc) {
     const out = blank();
@@ -289,7 +292,7 @@ const Core = (() => {
     toDay, fromDay, addDays, diff, isDate, weekday, addMonths, localDate, weekStart, monthLen,
     MONTHS, MONTHS_GEN, MONTHS_SHORT, WD_SHORT, WD_FULL, plural, dayMonth, dateText, dayWd,
     SCALE, REST, score, colorOf, emptyDay, dayOf, rated, hasData, halves, cheerKind,
-    PET, blank, clean, merge, mergeStats, firstGlyph,
+    PET, blank, stamp, clean, merge, mergeStats, firstGlyph,
     groups, factors, layout, nextOrder, factorDays,
     streakLog, streakFood, streakSport, MILESTONES, milestone, ratedCount,
     NIGHT_H, nightDate, draw,
