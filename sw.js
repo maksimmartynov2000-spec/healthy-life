@@ -3,8 +3,9 @@
 // - Каждая версия — своя копия файлов (bal-<метка>). Метку сюда и в index.html ставит tools/stamp.py, она одна и та же.
 // - Новая копия принимается только целиком и только если страница в ней — той же версии: сразу после выкладки серверы
 //   несколько минут отдают то новые файлы, то прежние. Не сошлось — работает прежняя копия, попробуем в следующий раз.
+// - Копию на устройстве стёрли (целиком или частично) — при открытии с интернетом она докачивается сама (repair).
 // - Когда новая версия включена, странице об этом говорит событие controllerchange (src/js/95-boot.js).
-const BUILD = '2026-12-24·18f08e13';
+const BUILD = '2026-12-24·b8df8499';
 const CACHE = 'bal-' + BUILD;
 const FILES = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 
@@ -28,6 +29,17 @@ async function install() {
   }
   await self.skipWaiting();
 }
+// Каких-то файлов своей версии на устройстве нет — докачиваем. Сначала страница: если на сайте уже другая версия,
+// load остановится на сверке меток и ничего не запишет. Нет связи — попробуем при следующем открытии.
+let repairing = null;
+async function repair() {
+  const cache = await caches.open(CACHE);
+  const have = await Promise.all(FILES.map((f) => cache.match(f)));
+  const lost = FILES.filter((f, i) => !have[i]);
+  if (!lost.length) return;
+  await load(cache, './');
+  await Promise.all(lost.filter((f) => f !== './').map((f) => load(cache, f)));
+}
 self.addEventListener('install', (e) => e.waitUntil(install()));
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
@@ -37,14 +49,18 @@ self.addEventListener('activate', (e) => {
 // страница спрашивает, какая версия лежит на устройстве
 self.addEventListener('message', (e) => { if (e.data === 'build' && e.ports[0]) e.ports[0].postMessage(BUILD); });
 
-const fromCache = (name, req) => caches.open(CACHE).then((c) => c.match(name)).then((r) => r || fetch(req));
+const fromCache = (name, req) => caches.open(CACHE).then((c) => c.match(name)).catch(() => null).then((r) => r || fetch(req));
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.searchParams.has('upd')) return; // ?upd= — проверка обновления из версий до 7-й
   if (req.mode === 'navigate') {
-    if (/\/(index\.html)?$/.test(url.pathname)) e.respondWith(fromCache('./', req)); // другой файл, открытый прямо по адресу, — из сети
+    if (!/\/(index\.html)?$/.test(url.pathname)) return; // другой файл, открытый прямо по адресу, — из сети
+    const answer = fromCache('./', req);
+    e.respondWith(answer);
+    // сначала отдаём страницу, потом проверяем, цела ли копия, — открытие не ждёт
+    e.waitUntil(answer.catch(() => {}).then(() => (repairing = repairing || repair().catch(() => {}).then(() => { repairing = null; }))));
     return;
   }
   const name = url.pathname.split('/').pop();

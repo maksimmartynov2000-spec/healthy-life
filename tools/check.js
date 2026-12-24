@@ -1186,6 +1186,43 @@ async function updates() {
   await P.evaluate(() => window.__upd.check());
   await T.ctx.setOffline(false);
   await T.close();
+  // копию на устройстве стёрли — докачивается сама
+  console.log('Стёртая копия:');
+  put(V(6), 6);
+  T = await open(PHONE, { doc: demo(10, NOW), sw: true, tag: 'стёртая копия' }); P = T.page;
+  await P.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 8000 }).catch(() => {});
+  const files = () => P.evaluate(async (k) => (await (await window.caches.open(k)).keys()).map((r) => new URL(r.url).pathname.split('/').pop() || './').sort(), 'bal-' + V(6));
+  const wipe = (names) => P.evaluate(async ([k, names]) => { if (!names) { for (const x of await window.caches.keys()) await window.caches.delete(x); return; } const c = await window.caches.open(k); for (const n of names) await c.delete(n); }, ['bal-' + V(6), names || null]);
+  const full = async (n) => { for (let i = 0; i < 25; i++) { if ((await files()).length === n) return true; await P.waitForTimeout(120); } return false; };
+  const all = await files(), days = Object.keys((await T.doc()).days).length;
+  eq(all.length, 6, 'в копии — все файлы сайта');
+  await wipe(); await P.reload();
+  ok(await full(6), 'копию стёрли целиком — при открытии с интернетом докачалась', JSON.stringify(await files()));
+  await T.ctx.setOffline(true);
+  await P.reload().catch(() => {}); await P.waitForTimeout(500);
+  ok(await P.isVisible('#rate-food').catch(() => false), 'и без интернета приложение снова открывается');
+  await T.ctx.setOffline(false);
+  await P.goto(URL0).catch(() => {}); await P.waitForTimeout(300);
+  await wipe(['icon-192.png']); await P.reload();
+  ok(await full(6), 'стёрли один файл — докачался');
+  // нет связи: открывается как есть, докачивается в следующий раз
+  await wipe(['icon-192.png']);
+  await T.ctx.setOffline(true);
+  await P.reload(); await P.waitForTimeout(500);
+  ok(await P.isVisible('#rate-food') && (await files()).length === 5, 'нет связи — приложение открылось, копия не тронута');
+  await T.ctx.setOffline(false);
+  await P.reload();
+  ok(await full(6), 'связь появилась — докачалось');
+  // на сайте уже другая страница, а sw.js ещё прежний: чужую версию в копию не берём
+  await wipe(['icon-192.png', './']);
+  putPage(V(7), 7);
+  await P.reload(); await P.waitForTimeout(900);
+  eq((await files()).length, 4, 'на сайте страница другой версии — в копию ничего не попало');
+  putPage(V(6), 6);
+  await P.reload();
+  ok(await full(6), 'версии снова совпали — докачалось');
+  eq([Object.keys((await T.doc()).days).length, await quiet(P)], [days, true], 'записи на месте, сообщений нет');
+  await T.close();
   // хранилище недоступно (частный режим старых браузеров): приложение всё равно открывается
   T = await open(PHONE, { tag: 'без хранилища' }); P = T.page;
   await P.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('quota'); }; });
