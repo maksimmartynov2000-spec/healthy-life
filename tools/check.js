@@ -1796,6 +1796,14 @@ async function zef() {
   await T.touch('touchEnd'); await P.waitForTimeout(1300);
   ok(dent > 0.08 && Math.abs((await S(P)).dent) < 0.03, 'под пальцем проминается, отпустили — расправляется', dent + ' → ' + (await S(P)).dent);
   await free(P);
+  // частота: пока на неё смотрят — полная, потом вдвое реже
+  await P.evaluate(() => { Zef.wake(); Zef.temper({ calm: true }); }); await P.waitForTimeout(1600);
+  let slow = 0; for (let i = 0; i < 8; i++) { if ((await S(P)).calm) slow++; await P.waitForTimeout(120); }
+  ok(!slow, 'после касания — полная частота, даже когда стоит спокойно', String(slow));
+  await P.evaluate(() => { window.__seen = 300; });
+  ok(await P.waitForFunction(() => Zef.stats().calm, null, { timeout: 12000 }).then(() => true, () => false), 'давно не трогали и стоит спокойно — вдвое реже');
+  await P.evaluate(() => { delete window.__seen; Zef.wake(); }); await P.waitForTimeout(100);
+  ok(!(await S(P)).calm, 'тронули — снова полная');
   // окно поверх — не рисуется; закрыли — ожила
   await P.evaluate(() => ACT.how()); await P.waitForTimeout(700);
   ok(!(await S(P)).raf, 'под открытым окном кадры не считаются');

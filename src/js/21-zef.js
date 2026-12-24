@@ -439,7 +439,17 @@ void main(){
 
   // ---------- поза: мерки, настроения и движения — в 20-moves.js ----------
   const REST_POSE = ZEF_REST, MOODS = ZEF_MOODS, ACTS = ZEF_ACTS, KEYS = Object.keys(REST_POSE);
-  let mood = 'idle', M0 = Object.assign({}, REST_POSE); // настроение плавно переходит
+  let mood = 'idle', M0 = Object.assign({}, REST_POSE); // настроение плавно переходит: пружина без перелёта
+  const NK = KEYS.length, IRY = KEYS.indexOf('ry');
+  // позу переписываем много раз за кадр: готовая строчка на каждую мерку в разы быстрее перебора по именам
+  const copy = new Function('a', 'b', KEYS.map((k) => 'a.' + k + '=b.' + k).join(';') + ';return a'); // a ← b
+  const list = new Function('a', 'b', KEYS.map((k, i) => 'a[' + i + ']=b.' + k).join(';') + ';return a'); // поза → числа по порядку
+  const blend = new Function('P', 'f', 'v', 'c', 'k', KEYS.map((q, i) => 'P.' + q + '+=(f[' + i + ']+v[' + i + ']*c-P.' + q + ')*k').join(';')); // прежняя поза, которая ещё катится, поверх новой
+  const MV = new Float64Array(NK); // с какой скоростью сейчас меняется каждая мерка настроения
+  const GOAL = {}; for (const m in MOODS) GOAL[m] = Float64Array.from(KEYS, (k) => (MOODS[m][k] === undefined ? REST_POSE[k] : MOODS[m][k]));
+  let still0 = ''; // настроение, которое уже устоялось: считать нечего
+  let raw = new Float64Array(NK), raw0 = new Float64Array(NK), rawDt = 0; // поза движения (без сдвига камеры, взгляда и моргания) сейчас и шагом раньше: по ним видно, как быстро она шла, когда её прервали
+  let air = null, quiet = 1; // air — прервали в прыжке: долетает по той же дуге; quiet — спокойна ли: взгляд сам бегает только тогда
   let P = Object.assign({}, REST_POSE);
   let act = null, queue = [], scripted = null, fade = null, camZ = 1, camV = 0, pad = 0, padV = 0, pen = false; // pen — с книжкой ещё и карандаш; camZ — камера плавно отъезжает, если в прыжке голова или варежки не поместятся в поле
   let prop = '', flame = 0; // что в руках; горит ли свечка
@@ -456,7 +466,7 @@ void main(){
     sq = spring(); bX = spring(); bZ = spring(); tW = spring(); dent = spring(); dent.p = [0, 0, BR]; dent.n = [0, 0, -1]; dent.on = 0; knee = spring();
     mB = spring(); mA = spring(); mO = spring(); mT = spring();
     T = 0; prev = null; parts = []; blink = { at: 1.6, t: -1 }; seed = 20261222; glance = { x: 0, y: 0, tx: 0, ty: 0, at: 2.4 }; next = 4.5; trick = 45; bags = {};
-    act = null; queue = []; scripted = null; fade = null; tails = null; soft = null; edge = [0, 0]; go[0] = go[1] = 0; camZ = 1; camV = 0; lean = { x: 0, v: 0, to: 0, at: 3.4 }; pad = 0; padV = 0; prop = ''; flame = 0; flip = 1;
+    act = null; queue = []; scripted = null; fade = null; tails = null; soft = null; edge = [0, 0]; go[0] = go[1] = 0; air = null; quiet = 1; rawDt = 0; aheadN = 0; camZ = 1; camV = 0; lean = { x: 0, v: 0, to: 0, at: 3.4 }; pad = 0; padV = 0; prop = ''; flame = 0; flip = 1;
   }
   // та же деформация, что в шейдере: где окажется точка тела
   function deform(p) {
@@ -549,20 +559,24 @@ void main(){
   let temper = null; // чем занята сегодня: {idle: [ещё мелочи], calm: не показывать трюки}
 
   const seenY = (y, z) => (Math.cos(TILT) * y - Math.sin(TILT) * z) / (1 - (Math.sin(TILT) * y + Math.cos(TILT) * z) / DIST); // на какой высоте точка видна: ближе и выше — кажется выше
+  const aim = [0, 0]; let aheadN = 0; // куда сдвинуться и какая высота впереди
   const AHEAD = Object.assign({}, REST_POSE); // поза, какой она будет чуть позже
 
   function advance(dt) { // один шаг времени
     T += dt;
     // настроение — плавно
-    const to = MOODS[mood] || MOODS.idle, km = 1 - Math.exp(-dt * 7);
-    for (const k of KEYS) { const v = to[k] === undefined ? REST_POSE[k] : to[k]; M0[k] += (v - M0[k]) * km; P[k] = M0[k]; }
+    if (still0 !== mood) {
+      const to = GOAL[mood] || GOAL.idle, wm = 12; let far = 0;
+      for (let i = 0; i < NK; i++) { const k = KEYS[i], e = to[i] - M0[k]; if (!e && !MV[i]) continue; MV[i] += (wm * wm * e - 2 * wm * MV[i]) * dt; M0[k] += MV[i] * dt; far = Math.max(far, Math.abs(e), Math.abs(MV[i])); }
+      if (far < 1e-5) { still0 = mood; for (let i = 0; i < NK; i++) { M0[KEYS[i]] = to[i]; MV[i] = 0; } } else still0 = '';
+    }
+    copy(P, M0);
     // дыхание, покачивание, моргание, взгляд
     const slow = mood === 'sleep' ? 0.55 : 1, br = Math.sin(T * 1.75 * slow);
     P.sq += 0.014 * br; P.bx += 0.014 * Math.sin(T * 0.83); P.roll += 0.008 * Math.sin(T * 0.83 + 0.5);
     P.lr += 0.04 * br; P.rr += 0.04 * br; P.bl += 0.002 * br; P.br += 0.002 * br;
     if (T > glance.at) { const far = rand() < 0.45; glance.tx = far ? (rand() - 0.5) * 0.03 : 0; glance.ty = far ? (rand() - 0.4) * 0.012 : 0; glance.at = T + 0.7 + rand() * 2.4; }
     const kg = 1 - Math.exp(-dt * 22); glance.x += (glance.tx - glance.x) * kg; glance.y += (glance.ty - glance.y) * kg;
-    if (!act) { P.lx += glance.x; P.ly += glance.y * 0.8; }
     // стоит спокойно — переносит вес с ноги на ногу: тело чуть вбок, у свободной ножки приподнята пятка
     if (act || !idleOn || mood === 'sleep') lean.to = 0;
     else if (T > lean.at) { lean.to = lean.to ? 0 : rand() < 0.5 ? -1 : 1; lean.at = T + 2.2 + rand() * 2.6; }
@@ -574,9 +588,9 @@ void main(){
       const t = T - act.at, A = ACTS[act.k];
       if (A.ev) for (const e of A.ev) if (t >= e[0] && t - dt < e[0]) emit(e[1], e[2]);
       A.f(Math.min(t, A.d), P, act.o, room());
-      for (const k of KEYS) AHEAD[k] = M0[k]; A.f(Math.min(t + 0.1, A.d), AHEAD, act.o, room()); go[0] = (AHEAD.x - P.x) * 10; go[1] = (AHEAD.z - P.z) * 10; // куда поедет в следующий миг: туда заранее смотрят коньки
+      copy(AHEAD, M0); A.f(Math.min(t + 0.1, A.d), AHEAD, act.o, room()); go[0] = (AHEAD.x - P.x) * 10; go[1] = (AHEAD.z - P.z) * 10; // куда поедет в следующий миг: туда заранее смотрят коньки
       flame = A.flame && t > A.flame[0] && t < A.flame[1] ? Math.min(1, (t - A.flame[0]) * 5, (A.flame[1] - t) * 9) : 0;
-      if (t >= A.d) { const n = Math.round(P.ry / TAU) * TAU; P.ry -= n; if (prev) prev.ry -= n; go[0] = go[1] = 0; act = null; flame = 0; next = T + 4.6 + rand() * 2.8; }
+      if (t >= A.d) { unwind(Math.round(P.ry / TAU)); go[0] = go[1] = 0; act = null; flame = 0; next = T + 4.6 + rand() * 2.8; }
     } else if (idleOn && T > next) { // сама себя развлекает: мелочь каждые 5–8 секунд, трюк — примерно раз в минуту
       if (mood === 'sleep' || mood === 'watch') next = T + 3;
       else {
@@ -588,21 +602,25 @@ void main(){
     }
     if (prop && P.ps < 0.01 && !(act && ACTS[act.k].prop === prop)) prop = '';
     pen = prop === 'book' && (act && ACTS[act.k].prop ? act.k === 'jot' : pen); // запись прервали — карандаш убирается вместе с книжкой
+    if (fade) { // движение прервали новым: прежнее ещё чуть катится со своей скоростью и на ходу перетекает в новое
+      const s = T - fade.t, k = 1 - S(s, 0, fade.d), c = COAST * (1 - Math.exp(-s / COAST));
+      if (k <= 0) fade = null; else { const y = P.y; blend(P, fade.from, fade.v, c, k); if (fade.air) P.y = y; }
+    }
+    if (air) { air.v -= GRAV * dt; air.y += air.v * dt; if (air.y > 0) P.y += air.y; else air = null; }
+    { const o = raw0; raw0 = raw; raw = list(o, P); rawDt = dt; }
+    quiet += ((act ? 0 : 1) - quiet) * (1 - Math.exp(-dt * 10)); P.lx += glance.x * quiet; P.ly += glance.y * 0.8 * quiet;
     if (T > blink.at) { blink.t = T; blink.at = T + (rand() < 0.18 ? 0.32 : 2.0 + rand() * 3); } // изредка — два раза подряд
     if (blink.t >= 0) { const b = (T - blink.t) / 0.2; if (b < 1) P.eo *= 1 - 0.99 * Math.sin(Math.PI * Math.pow(b, 0.8)); }
     if (mood === 'sleep' && Math.floor(T / 3.2) !== Math.floor((T - dt) / 3.2)) emit('z', 3);
     if (mood === 'love' && Math.floor(T / 1.9) !== Math.floor((T - dt) / 1.9)) emit('heart', 1);
-    if (fade) { // движение прервали новым — из прежней позы переходим плавно
-      const k = 1 - S(T, fade.t, fade.t + 0.26);
-      if (k <= 0) fade = null; else for (const q of KEYS) P[q] += (fade.from[q] - P[q]) * k;
-    }
     // раскинет руки у самого края — отъезжает заранее и плавно, чтобы варежка не обрезалась: смотрим движение на треть секунды вперёд
+    if (aheadN++ % 2 === 0) { // через шаг: камере этого хватает, а считается вдвое меньше
     let to2 = 0, high = 0; // high — самое высокое место за ближайшие полсекунды: камера отъезжает ровно настолько и заранее
     if (host && !(act && ACTS[act.k].free)) {
       const q = room(), z = zoomOf(host), m0 = prop === 'bell' ? 0.30 : 0.17;
       for (let i = 0; i < (act ? 5 : 1); i++) {
         let Q = P;
-        if (i) { Q = AHEAD; for (const k of KEYS) Q[k] = M0[k]; if (act) { const t = T - act.at + i * 0.13; if (t < ACTS[act.k].d) ACTS[act.k].f(t, Q, act.o, q); } }
+        if (i) { Q = copy(AHEAD, M0); if (act) { const t = T - act.at + i * 0.13; if (t < ACTS[act.k].d) ACTS[act.k].f(t, Q, act.o, q); } if (air) { const j = i * 0.13; Q.y += Math.max(0, air.y + air.v * j - GRAV * j * j / 2); } }
         let lo = Q.x - BR, hi = Q.x + BR; const m = m0 + 0.3 * Math.max(Q.lm, Q.rm);
         const fly = S(Q.y, 0.01, 0.1); high = Math.max(high, seenY(Q.y + HIP - Q.dn + BH * (1 + Math.max(0, Q.sq) + 0.09 * fly) + 0.13 + 0.03 * fly, Q.z));
         for (const s of [-1, 1]) { const c = armAt(Q, s).c, h = c[1] / BH; high = Math.max(high, seenY(Q.y + HIP - Q.dn + c[1] * (1 + Q.sq + 0.09 * fly) + 0.18 + 0.03 * fly, Q.z + Math.cos(Q.ry) * c[2])); if (i > 3) continue; const x = Q.x + Math.cos(Q.ry) * (c[0] + Q.bx * h * h) + Math.sin(Q.ry) * c[2] + Math.sin(Q.roll) * (HIP + c[1]), y = x * (1 + Math.max(0, Q.z + Math.cos(Q.ry) * c[2]) / DIST); lo = Math.min(lo, y); hi = Math.max(hi, y); }
@@ -611,6 +629,8 @@ void main(){
         if (Math.abs(v) > Math.abs(to2)) to2 = v;
       }
     }
+    aim[0] = to2; aim[1] = high; }
+    const to2 = aim[0], high = aim[1];
     const pk = Math.abs(to2) > Math.abs(pad) ? 17 : 6; padV += (pk * pk * (to2 - pad) - 2 * pk * padV) * dt; pad += padV * dt;
     P.x += pad;
     const top = host ? Math.min(host.oy / host.px - 0.03, host.o.roof || 9) : 9, need = high * P.zoom, fit2 = need > top ? top / need : 1, ck = fit2 < camZ ? 9.5 : 3.6; // отъезжает быстро, возвращается не спеша
@@ -942,7 +962,8 @@ void main(){
   }
 
   // ---------- часы ----------
-  let raf = 0, last = 0, asleep = false, idleOn = true, half = false, shown = true, io = null, ro = null, held = null, settle = null; // settle — первые кадры на новом месте: рисуем, но время стоит, пока кадры не пойдут ровно
+  let raf = 0, last = 0, asleep = false, idleOn = true, half = false, seen = 0, calmAt = 0, shown = true, io = null, ro = null, held = null, settle = null; // settle — первые кадры на новом месте: рисуем, но время стоит, пока кадры не пойдут ровно
+  const SEEN_MS = 25000; // столько после касания — полная частота: смена 30 и 60 на глазах видна
   const sim = (dt) => { let n = Math.max(1, Math.ceil(dt / 0.009)); const h = dt / n; while (n--) advance(h); };
   function frame(now) {
     raf = 0;
@@ -963,9 +984,10 @@ void main(){
       kick(); return;
     }
     if (host.o.wait) { last = 0; return; } // сцена заставки ещё не началась — разбудит begin()
-    // спокойно стоит — хватает 30 кадров в секунду: глазу всё равно, батарее — нет
+    // на неё давно не смотрят и она спокойно стоит — хватает 30 кадров в секунду: глазу всё равно, батарее — нет
     const calm = !act && !parts.length && Math.abs(camV) < 0.01 && !dent.on && Math.abs(dent.v) < 0.05 && Math.abs(bX.v) + Math.abs(sq.v) + Math.abs(tW.v) < 0.25;
-    half = calm && !!last && now - last < 25; // по времени, а не через кадр: в энергосбережении кадров и так 30
+    if (!calm || (idleOn && next - T < 0.3)) calmAt = now; // вот-вот чем-нибудь займётся — полная частота заранее
+    half = now - calmAt > 1200 && now - seen > (window.__seen || SEEN_MS) && !!last && now - last < 25; // по времени, а не через кадр: в энергосбережении кадров и так 30
     if (half) { kick(); return; }
     const real = last ? (now - last) / 1000 : 1 / 60;
     let dt = Math.min(0.05, real);
@@ -1004,7 +1026,7 @@ void main(){
   }
   function attach(h) {
     if (host && host !== h) { host.live = false; host.box.classList.remove('live', 'zz'); }
-    asleep = h.box.classList.contains('zz');
+    asleep = h.box.classList.contains('zz'); seen = performance.now();
     stop();
     host = h; h.live = false;
     h.box.insertBefore(cv, h.box.firstChild);
@@ -1049,15 +1071,29 @@ void main(){
   function snap() { // сразу в позе настроения, шарф висит спокойно
     const m = MOODS[mood] || MOODS.idle;
     for (const k of KEYS) { M0[k] = m[k] === undefined ? REST_POSE[k] : m[k]; P[k] = M0[k]; }
+    MV.fill(0); still0 = '';
     sq.x = P.sq; bX.x = P.bx; bZ.x = P.bz; RM = rootMatrix(P);
     const i = idleOn; idleOn = false;
     for (let j = 0; j < 90; j++) advance(1 / 90);
     parts = []; T = 0; blink = { at: 1.6, t: -1 }; glance = { x: 0, y: 0, tx: 0, ty: 0, at: 2.4 }; next = 4.5; idleOn = i;
   }
-  function cross() { // запомнить позу, из которой уходим; полные обороты убираем — назад не раскручивается
-    if (!act || !prev) return;
-    const n = Math.round(P.ry / TAU) * TAU, from = Object.assign({}, P, { ry: P.ry - n });
-    prev.ry -= n; fade = { from, t: T };
+  function unwind(n) { // полные обороты — долой: лицо смотрит туда же, а раскручиваться назад не надо
+    if (!n) return;
+    P.ry -= n * TAU; if (prev) prev.ry -= n * TAU;
+    for (const q of [raw, raw0, fade && fade.from]) if (q) q[IRY] -= n * TAU;
+  }
+  const COAST = 0.11, GRAV = 8; // сколько ещё катится прерванное движение; как быстро падает, если прервали в прыжке
+  const HANDY = { lu: 'lk', lv: 'lk', lw: 'lk', ru: 'rk', rv: 'rk', rw: 'rk' }; // место варежки у тела: пока она туда не дошла, скорость этих чисел ничего не значит
+  function cross() { // уходим из движения посреди хода: запомнить позу и скорость
+    if ((!act && !fade) || !prev || !rawDt) return;
+    const v = new Float64Array(NK), from = {}, sp = {};
+    for (let i = 0; i < NK; i++) { const h = HANDY[KEYS[i]]; v[i] = h && raw0[KEYS.indexOf(h)] < 0.2 ? 0 : clamp((raw[i] - raw0[i]) / rawDt, -30, 30); }
+    unwind(Math.round((raw[IRY] + v[IRY] * 0.22) / TAU)); // крутилась — докрутится вперёд, до лица
+    for (let i = 0; i < NK; i++) { from[KEYS[i]] = raw[i]; sp[KEYS[i]] = v[i]; }
+    // большой размах — переход дольше: от 0,25 до 0,45 с
+    const far = Math.max(Math.abs(from.ry + sp.ry * COAST) / 2.6, Math.abs(from.x) / 0.35, Math.abs(from.lr - M0.lr) / 2.2, Math.abs(from.rr - M0.rr) / 2.2, Math.abs(from.lk - M0.lk) * 0.6, Math.abs(from.rk - M0.rk) * 0.6, Math.abs(from.roll) / 0.35, Math.abs(sp.lr) / 12, Math.abs(sp.rr) / 12);
+    const up = from.y > 0.012; if (up) air = { y: from.y, v: sp.y };
+    fade = { from: raw.slice(), v, t: T, d: 0.25 + 0.2 * clamp(far, 0, 1), air: up };
   }
   function play(k, o) {
     if (!ACTS[k] || !host) return; // нет 3D — на экране картинка, двигать нечего
@@ -1139,7 +1175,7 @@ void main(){
   const setStill = (el, m) => { const im = el && el.querySelector('.zef-i'), u = still(m); if (!im) return; im.parentNode.dataset.m = m; if (im.getAttribute('src') !== u) im.setAttribute('src', u); };
 
   const api = {
-    hold: null, wake: () => kick(),
+    hold: null, wake: () => { seen = performance.now(); kick(); },
     init, mount, drop, play, still, setStill, mood: setMood, press, release, nudge, script, begin, seek, html, then, look, zone, temper: setTemper, acts: Object.keys(ACTS),
     get live() { return !!(host && host.live); },
     get at() { return host ? host.frame : null; },
@@ -1151,7 +1187,7 @@ void main(){
     get steady() { return hot && !settle; }, // разогрелась: можно начинать движение
     get held() { return !!held; },
     run() { held = null; last = 0; kick(); },
-    stats: () => (!sq ? { T: 0, raf: !!raf } : { T, x: P.x, y: P.y, ry: P.ry, sq: sq.x, bx: bX.x, dent: dent.x, pad, zoom: camZ, ice: gauge.ice, deep: gauge.deep, left: Math.min(hands[0][0], hands[1][0]), room: room().l, parts: parts.length, raf: !!raf, calm: half, w: cv ? cv.width : 0, h: cv ? cv.height : 0 }),
+    stats: () => (!sq ? { T: 0, raf: !!raf } : { T, x: P.x, y: P.y, ry: P.ry, sq: sq.x, bx: bX.x, dent: dent.x, pad, zoom: camZ, ice: gauge.ice, deep: gauge.deep, left: Math.min(hands[0][0], hands[1][0]), room: room().l, parts: parts.length, raf: !!raf, calm: performance.now() - calmAt > 1200 && performance.now() - seen > (window.__seen || SEEN_MS), w: cv ? cv.width : 0, h: cv ? cv.height : 0 }),
   };
   return api;
 })();
