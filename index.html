@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-24·8ee3c2e0">
+<meta name="app-build" content="2026-12-24·90fc2fa3">
 <meta name="app-version" content="10">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -648,11 +648,12 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const evenFrame = (d, was) => d < 25 || (d < 45 && Math.abs(d - was) < 7);
 
 const store = {
+  full: false, // последняя запись не удалась именно потому, что кончилось место
   get(k, def) {
     try { const v = localStorage.getItem('bal:' + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
   },
   set(k, v) {
-    try { localStorage.setItem('bal:' + k, JSON.stringify(v)); return true; } catch (e) { return false; }
+    try { localStorage.setItem('bal:' + k, JSON.stringify(v)); store.full = false; return true; } catch (e) { store.full = !!e && /quota/i.test(e.name); return false; }
   },
   del(k) { try { localStorage.removeItem('bal:' + k); } catch (e) { /* нет хранилища */ } },
 };
@@ -2990,8 +2991,19 @@ function backupDaily() {
   store.set('baks', list);
 }
 let saveWarned = 0, saved = true; // saved — всё, что в DOC, лежит на устройстве
+// Место кончилось: убираем запасные копии, начиная с самой старой, пока записи не сохранятся. Последняя остаётся всегда.
+function saveDoc() {
+  if (store.set('doc', DOC)) return true;
+  const list = store.get('baks', []);
+  while (store.full && list.length > 1) {
+    store.del('bak:' + list.shift());
+    store.set('baks', list);
+    if (store.set('doc', DOC)) return true;
+  }
+  return false;
+}
 function commit() {
-  saved = store.set('doc', DOC);
+  saved = saveDoc();
   if (!saved && Date.now() - saveWarned > 60000) {
     saveWarned = Date.now();
     toast('Не получилось сохранить: на устройстве не хватает места', { ms: 5000 });

@@ -13,8 +13,19 @@ function backupDaily() {
   store.set('baks', list);
 }
 let saveWarned = 0, saved = true; // saved — всё, что в DOC, лежит на устройстве
+// Место кончилось: убираем запасные копии, начиная с самой старой, пока записи не сохранятся. Последняя остаётся всегда.
+function saveDoc() {
+  if (store.set('doc', DOC)) return true;
+  const list = store.get('baks', []);
+  while (store.full && list.length > 1) {
+    store.del('bak:' + list.shift());
+    store.set('baks', list);
+    if (store.set('doc', DOC)) return true;
+  }
+  return false;
+}
 function commit() {
-  saved = store.set('doc', DOC);
+  saved = saveDoc();
   if (!saved && Date.now() - saveWarned > 60000) {
     saveWarned = Date.now();
     toast('Не получилось сохранить: на устройстве не хватает места', { ms: 5000 });

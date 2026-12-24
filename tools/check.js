@@ -2123,6 +2123,30 @@ async function edges() {
   eq(await T.text('.dh'), 'Сегодня', 'и заголовок — «Сегодня»');
   await T.close();
 
+  // место на устройстве кончилось: запасные копии уступают место записям, последняя остаётся
+  T = await open(PHONE, { doc: demo(30, NOW), tag: 'нет места' }); P = T.page;
+  const BAKS = ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', TODAY];
+  // забить хранилище до отказа
+  const fill = () => P.evaluate(() => { let n = 1 << 20, i = Object.keys(localStorage).length; while (n >= 1) { try { localStorage.setItem('чужое:' + i, 'x'.repeat(n)); i++; } catch (e) { n >>= 1; } } });
+  const baks = () => P.evaluate(() => [JSON.parse(localStorage.getItem('bal:baks')), Object.keys(localStorage).filter((k) => k.startsWith('bal:bak:')).map((k) => k.slice(8)).sort()]);
+  await P.evaluate((l) => { for (const d of l) localStorage.setItem('bal:bak:' + d, localStorage.getItem('bal:doc')); localStorage.setItem('bal:baks', JSON.stringify(l)); }, BAKS);
+  await fill();
+  await T.rate('food', 9);
+  eq((await T.day(TODAY)).food, 9, 'места нет — оценка всё равно сохранилась');
+  eq(await baks(), [BAKS.slice(1), BAKS.slice(1)], 'убрана только самая старая запасная копия');
+  ok(!(await P.evaluate(() => document.querySelector('#toast').classList.contains('on'))), 'сообщения о нехватке места нет');
+  // записи больше, чем освобождают все копии: последняя копия остаётся, сообщение появляется, прежние записи целы
+  await fill();
+  await P.evaluate(() => { for (let i = 0; i < 12; i++) DOC.days[Core.addDays('2026-10-01', i)] = Object.assign(Core.emptyDay(), { food: 5, note: 'а'.repeat(2000), u: 1 }); });
+  await T.rate('sport', 7);
+  eq(await baks(), [[TODAY], [TODAY]], 'последняя запасная копия не удаляется');
+  ok((await T.text('#toast')).includes('не хватает места') && await P.evaluate(() => document.querySelector('#toast').classList.contains('on')), 'не помогло — появляется сообщение');
+  eq((await T.day(TODAY)).food, 9, 'то, что было сохранено раньше, цело');
+  await P.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('чужое:')) localStorage.removeItem(k); });
+  await T.rate('sport', 8);
+  eq([(await T.day(TODAY)).sport, (await T.day('2026-10-05')).food], [8, 5], 'место появилось — следующая правка сохраняет всё');
+  await T.close();
+
   // «Отменить» возвращает только то, что убрали: оценка, поставленная после, остаётся
   T = await open(PHONE, { doc: demo(5, NOW), tag: 'отмена' }); P = T.page;
   await P.evaluate(() => { removeFactor('fStress01'); refresh(); });
