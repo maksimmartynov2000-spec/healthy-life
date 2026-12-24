@@ -1013,6 +1013,54 @@ async function scenarios() {
   eq(await T.text('.eyebrow'), 'Понедельник · 21 декабря', 'вернулись в приложение на следующий день — экран уже про новый день');
   eq(await T.shown(), '2026-12-21', 'и открыт новый день');
   await T.close();
+  // открыт календарь: Новый год, обычная полночь, смена месяца — на экране остаётся то же место
+  const vis = (v, t) => P.evaluate(([v, t]) => { if (t) window.__now = t; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, [v, t]);
+  // какой кусок листа под серединой экрана и на сколько он сдвинут
+  const place = () => P.evaluate(() => { const y = innerHeight / 2, s = [...document.querySelectorAll('.cal-m, .cal-y')].find((x) => { const r = x.getBoundingClientRect(); return r.top <= y && r.bottom > y; }); return s ? [s.dataset.m, Math.round(s.getBoundingClientRect().top), s.classList.contains('ok')] : null; });
+  const near = (a, b) => !!a && !!b && a[0] === b[0] && Math.abs(a[1] - b[1]) <= 1 && b[2];
+  const NY = at('2027-01-01T08:00:00'), EVE = at('2026-12-31T23:58:00');
+  for (const [size, dev] of [[PHONE, 'iPhone'], [[1133, 744], 'iPad лёжа']]) for (const mode of ['m', 'y']) for (const hide of [false, true]) for (const back of [false, true]) {
+    const tag = 'Новый год: ' + dev + ', «' + (mode === 'm' ? 'Месяц' : 'Год') + '», ' + (hide ? 'свёрнуто' : 'открыто') + (back ? ', смотрит прошлое' : '');
+    if (back && (hide || size !== PHONE)) continue;
+    T = await open(size, { doc: demo(60, EVE), now: EVE, keys: { calmode: mode }, tag }); P = T.page;
+    await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+    if (back) { await P.evaluate(() => window.scrollBy(0, -2600)); await P.waitForTimeout(300); }
+    const a = await place();
+    if (hide) await vis('hidden');
+    await vis('visible', NY); await P.waitForTimeout(400);
+    const b = await place();
+    ok(near(a, b), tag + ' — на экране то же место', JSON.stringify([a, b]));
+    ok(await P.evaluate(() => { const y = innerHeight / 2; return [...document.querySelectorAll('.cal-m, .cal-y')].filter((s) => { const r = s.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).every((s) => s.classList.contains('ok')); }), tag + ' — все видимые дни нарисованы');
+    await P.evaluate(() => ACT['cal-today']()); await P.waitForTimeout(900);
+    ok(await P.evaluate(() => { const r = (document.querySelector('.cd.now') || document.querySelector('.ym.cur')).getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }), tag + ' — «К сегодняшнему дню» ведёт в январь');
+    if (dev === 'iPhone' && !hide && !back) { // открыли заново 1 января
+      await P.addInitScript((t) => { window.__now = t; }, NY);
+      await P.reload(); await P.waitForTimeout(300);
+      ok(await P.evaluate((m) => { const r = document.querySelector(m === 'y' ? '.ym.cur' : '.cd.now').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }, mode), tag + ', запуск заново — в календаре виден новый год');
+      await T.tap('.tab[data-id="today"]');
+      eq([await T.shown(), await T.text('.eyebrow')], ['2027-01-01', 'Пятница · 1 января'], tag + ', запуск заново — открыто 1 января');
+    }
+    await T.close();
+  }
+  // Новый год наступил, пока было открыто окно выбора фактора
+  T = await open(PHONE, { doc: demo(60, EVE), now: EVE, tag: 'Новый год, фактор' }); P = T.page;
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  const f0 = await place();
+  await T.tap('[data-a="cal-fx"]'); await P.waitForTimeout(400);
+  await P.evaluate((t) => { window.__now = t; }, NY);
+  await T.tap('[data-a="cal-fx-pick"]'); await P.waitForTimeout(500);
+  const f1 = await place();
+  ok(near(f0, f1), 'Новый год, выбрали фактор — на экране то же место', JSON.stringify([f0, f1]));
+  await T.close();
+  for (const [from, to, what] of [['2026-12-20T23:58:00', '2026-12-21T08:00:00', 'обычная полночь'], ['2026-11-30T23:58:00', '2026-12-01T08:00:00', 'смена месяца']]) for (const mode of ['m', 'y']) {
+    T = await open(PHONE, { doc: demo(60, at(from)), now: at(from), keys: { calmode: mode }, tag: what }); P = T.page;
+    await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+    const a = await place();
+    await vis('visible', at(to)); await P.waitForTimeout(300);
+    const b = await place();
+    ok(near(a, b), what + ' в календаре (' + mode + ') — лист не сдвинулся', JSON.stringify([a, b]));
+    await T.close();
+  }
   }
 
   if (part('many', 'Много записей (4 года):')) {

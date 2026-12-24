@@ -7,7 +7,7 @@
 // Касание дня открывает его в «Сегодня», касание месяца в виде «Год» — этот месяц в виде «Месяц».
 const monthStart = (ym) => ym + '-01';
 const monthShift = (ym, n) => Core.addMonths(monthStart(ym), n).slice(0, 7);
-const CAL = { jump: true, tops: [], raf: 0, away: null, fx: '', key: '', hs: {}, w: 0 }; // tops — где начинается каждый месяц; hs — высоты месяцев по числу недель; fx — выбранный фактор
+const CAL = { jump: true, tops: [], raf: 0, away: null, fx: '', key: '', hs: {}, w: 0, y0: 0, y: 0 }; // y0 — с какого года начинается нарисованный лист; y — прокрутка перед перерисовкой; tops — где начинается каждый месяц; hs — высоты месяцев по числу недель; fx — выбранный фактор
 const CAL_YEARS = 20;
 const calYear0 = () => +todayStr().slice(0, 4) - CAL_YEARS;
 const calMode = () => (store.get('calmode', 'm') === 'y' ? 'y' : 'm');
@@ -17,6 +17,7 @@ const wdRow = (cls) => '<div class="cal-wd' + (cls ? ' ' + cls : '') + '" aria-h
 
 SCREENS.cal = () => {
   const now = todayStr().slice(0, 7), y = calMode() === 'y', f = calFactor();
+  CAL.y = window.scrollY;
   if (!VIEW.month) VIEW.month = now;
   const n = f ? Object.keys(Core.factorDays(DOC, f.id)).length : 0;
   const tools = '<div class="cal-tools">'
@@ -173,11 +174,20 @@ function calScrollTo(ym, smooth) {
   }
   window.scrollTo({ top: Math.max(0, top), behavior: smooth && !REDUCED() ? 'smooth' : 'auto' });
 }
+// Наступил Новый год, а календарь открыт: лист начинается уже с другого года — прокручиваем на столько же,
+// чтобы на экране остался тот же месяц. was — где месяцы стояли на прежнем листе.
+function calKeep(was) {
+  const from = was.filter((x) => x[0] <= CAL.y + 1).pop() || was[0], to = from && CAL.tops.find((x) => x[1] === from[1]);
+  if (to) window.scrollTo(0, Math.max(0, CAL.y + to[0] - from[0]));
+}
 AFTER.push(() => {
   if (TAB !== 'cal') { CAL.jump = true; CAL.away = null; CAL.tops = []; return; }
+  const was = CAL.tops, y0 = CAL.y0;
   calHeights();
   calMeasure();
+  CAL.y0 = calYear0();
   if (CAL.jump) { CAL.jump = false; calScrollTo(VIEW.month); }
+  else if (y0 && y0 !== CAL.y0) calKeep(was);
   CAL.away = null;
   calTrack();
 });
@@ -230,9 +240,9 @@ ACT['cal-fx'] = () => {
 function calSetFactor(id) {
   CAL.fx = id;
   if (SHEETS.length) closeSheet();
-  const y = window.scrollY;
+  const y = window.scrollY, y0 = CAL.y0;
   render();
-  if (window.scrollY !== y) { window.scrollTo(0, y); calTrack(); }
+  if (CAL.y0 === y0 && window.scrollY !== y) { window.scrollTo(0, y); calTrack(); }
   const c = $('#cal');
   if (c && c.animate && !REDUCED()) c.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
 }
