@@ -891,6 +891,26 @@ async function scenarios() {
   await P.setInputFiles('#file', file); await P.waitForTimeout(350);
   ok((await P.textContent('#toast')).includes('не похож'), 'испорченный файл не принимается');
   await T.close();
+  // часы телефона спешили, потом их поправили: прежняя копия не возвращает исправленное
+  T = await open([1470, 956], { doc: demo(10, NOW), mouse: true, tag: 'часы спешили' }); P = T.page;
+  await P.evaluate(() => { const real = Date.now; window.__ahead = (ms) => { Date.now = () => real() + ms; }; window.__ahead(2 * 86400000); });
+  await T.rate('food', 3);
+  await P.evaluate(() => { setFactor(todayStr(), 'fStress01', 3); renameGroup('gLife001', 'Дела'); setPetName('Зефирка'); });
+  await T.tap('.tab[data-id="set"]');
+  const [dl2] = await Promise.all([P.waitForEvent('download', { timeout: 5000 }), T.tap('[data-a="save"]')]);
+  await dl2.saveAs(file);
+  await P.evaluate(() => window.__ahead(0));
+  await T.tap('.tab[data-id="today"]'); await P.waitForTimeout(800);
+  await T.rate('food', 9);
+  await P.evaluate(() => { Cheer.closeMile(); setFactor(todayStr(), 'fStress01', 1); renameGroup('gLife001', 'Жизнь'); setPetName('Мелли'); refresh(); });
+  await P.waitForTimeout(1300); await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(350);
+  await T.tap('.tab[data-id="set"]');
+  await P.setInputFiles('#file', file); await P.waitForTimeout(450);
+  ok((await P.textContent('.sheet .hint')).includes('менять нечего'), 'прежняя копия: менять нечего');
+  await P.evaluate((t) => { importDoc(parseBackup(t)); }, fs.readFileSync(file, 'utf8'));
+  doc = await T.doc();
+  eq([doc.days[TODAY].food, doc.days[TODAY].f.fStress01, doc.groups.gLife001.name, doc.pet.name], [9, 1, 'Жизнь', 'Мелли'], 'исправленные оценка, фактор, группа и имя остались');
+  await T.close();
   // запасные копии на устройстве
   T = await open(PHONE, { doc: demo(10, NOW), tag: 'запасные копии' }); P = T.page;
   await T.rate('food', 7);
@@ -1013,6 +1033,54 @@ async function scenarios() {
   eq(await T.text('.eyebrow'), 'Понедельник · 21 декабря', 'вернулись в приложение на следующий день — экран уже про новый день');
   eq(await T.shown(), '2026-12-21', 'и открыт новый день');
   await T.close();
+  // открыт календарь: Новый год, обычная полночь, смена месяца — на экране остаётся то же место
+  const vis = (v, t) => P.evaluate(([v, t]) => { if (t) window.__now = t; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, [v, t]);
+  // какой кусок листа под серединой экрана и на сколько он сдвинут
+  const place = () => P.evaluate(() => { const y = innerHeight / 2, s = [...document.querySelectorAll('.cal-m, .cal-y')].find((x) => { const r = x.getBoundingClientRect(); return r.top <= y && r.bottom > y; }); return s ? [s.dataset.m, Math.round(s.getBoundingClientRect().top), s.classList.contains('ok')] : null; });
+  const near = (a, b) => !!a && !!b && a[0] === b[0] && Math.abs(a[1] - b[1]) <= 1 && b[2];
+  const NY = at('2027-01-01T08:00:00'), EVE = at('2026-12-31T23:58:00');
+  for (const [size, dev] of [[PHONE, 'iPhone'], [[1133, 744], 'iPad лёжа']]) for (const mode of ['m', 'y']) for (const hide of [false, true]) for (const back of [false, true]) {
+    const tag = 'Новый год: ' + dev + ', «' + (mode === 'm' ? 'Месяц' : 'Год') + '», ' + (hide ? 'свёрнуто' : 'открыто') + (back ? ', смотрит прошлое' : '');
+    if (back && (hide || size !== PHONE)) continue;
+    T = await open(size, { doc: demo(60, EVE), now: EVE, keys: { calmode: mode }, tag }); P = T.page;
+    await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+    if (back) { await P.evaluate(() => window.scrollBy(0, -2600)); await P.waitForTimeout(300); }
+    const a = await place();
+    if (hide) await vis('hidden');
+    await vis('visible', NY); await P.waitForTimeout(400);
+    const b = await place();
+    ok(near(a, b), tag + ' — на экране то же место', JSON.stringify([a, b]));
+    ok(await P.evaluate(() => { const y = innerHeight / 2; return [...document.querySelectorAll('.cal-m, .cal-y')].filter((s) => { const r = s.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).every((s) => s.classList.contains('ok')); }), tag + ' — все видимые дни нарисованы');
+    await P.evaluate(() => ACT['cal-today']()); await P.waitForTimeout(900);
+    ok(await P.evaluate(() => { const r = (document.querySelector('.cd.now') || document.querySelector('.ym.cur')).getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }), tag + ' — «К сегодняшнему дню» ведёт в январь');
+    if (dev === 'iPhone' && !hide && !back) { // открыли заново 1 января
+      await P.addInitScript((t) => { window.__now = t; }, NY);
+      await P.reload(); await P.waitForTimeout(300);
+      ok(await P.evaluate((m) => { const r = document.querySelector(m === 'y' ? '.ym.cur' : '.cd.now').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }, mode), tag + ', запуск заново — в календаре виден новый год');
+      await T.tap('.tab[data-id="today"]');
+      eq([await T.shown(), await T.text('.eyebrow')], ['2027-01-01', 'Пятница · 1 января'], tag + ', запуск заново — открыто 1 января');
+    }
+    await T.close();
+  }
+  // Новый год наступил, пока было открыто окно выбора фактора
+  T = await open(PHONE, { doc: demo(60, EVE), now: EVE, tag: 'Новый год, фактор' }); P = T.page;
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  const f0 = await place();
+  await T.tap('[data-a="cal-fx"]'); await P.waitForTimeout(400);
+  await P.evaluate((t) => { window.__now = t; }, NY);
+  await T.tap('[data-a="cal-fx-pick"]'); await P.waitForTimeout(500);
+  const f1 = await place();
+  ok(near(f0, f1), 'Новый год, выбрали фактор — на экране то же место', JSON.stringify([f0, f1]));
+  await T.close();
+  for (const [from, to, what] of [['2026-12-20T23:58:00', '2026-12-21T08:00:00', 'обычная полночь'], ['2026-11-30T23:58:00', '2026-12-01T08:00:00', 'смена месяца']]) for (const mode of ['m', 'y']) {
+    T = await open(PHONE, { doc: demo(60, at(from)), now: at(from), keys: { calmode: mode }, tag: what }); P = T.page;
+    await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+    const a = await place();
+    await vis('visible', at(to)); await P.waitForTimeout(300);
+    const b = await place();
+    ok(near(a, b), what + ' в календаре (' + mode + ') — лист не сдвинулся', JSON.stringify([a, b]));
+    await T.close();
+  }
   }
 
   if (part('many', 'Много записей (4 года):')) {
@@ -1137,6 +1205,43 @@ async function updates() {
   ok(await P.evaluate(async () => { const r = await fetch('icon-192.png'); return r.ok; }).catch(() => false), 'значки — из сохранённой копии');
   await P.evaluate(() => window.__upd.check());
   await T.ctx.setOffline(false);
+  await T.close();
+  // копию на устройстве стёрли — докачивается сама
+  console.log('Стёртая копия:');
+  put(V(6), 6);
+  T = await open(PHONE, { doc: demo(10, NOW), sw: true, tag: 'стёртая копия' }); P = T.page;
+  await P.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 8000 }).catch(() => {});
+  const files = () => P.evaluate(async (k) => (await (await window.caches.open(k)).keys()).map((r) => new URL(r.url).pathname.split('/').pop() || './').sort(), 'bal-' + V(6));
+  const wipe = (names) => P.evaluate(async ([k, names]) => { if (!names) { for (const x of await window.caches.keys()) await window.caches.delete(x); return; } const c = await window.caches.open(k); for (const n of names) await c.delete(n); }, ['bal-' + V(6), names || null]);
+  const full = async (n) => { for (let i = 0; i < 25; i++) { if ((await files()).length === n) return true; await P.waitForTimeout(120); } return false; };
+  const all = await files(), days = Object.keys((await T.doc()).days).length;
+  eq(all.length, 6, 'в копии — все файлы сайта');
+  await wipe(); await P.reload();
+  ok(await full(6), 'копию стёрли целиком — при открытии с интернетом докачалась', JSON.stringify(await files()));
+  await T.ctx.setOffline(true);
+  await P.reload().catch(() => {}); await P.waitForTimeout(500);
+  ok(await P.isVisible('#rate-food').catch(() => false), 'и без интернета приложение снова открывается');
+  await T.ctx.setOffline(false);
+  await P.goto(URL0).catch(() => {}); await P.waitForTimeout(300);
+  await wipe(['icon-192.png']); await P.reload();
+  ok(await full(6), 'стёрли один файл — докачался');
+  // нет связи: открывается как есть, докачивается в следующий раз
+  await wipe(['icon-192.png']);
+  await T.ctx.setOffline(true);
+  await P.reload(); await P.waitForTimeout(500);
+  ok(await P.isVisible('#rate-food') && (await files()).length === 5, 'нет связи — приложение открылось, копия не тронута');
+  await T.ctx.setOffline(false);
+  await P.reload();
+  ok(await full(6), 'связь появилась — докачалось');
+  // на сайте уже другая страница, а sw.js ещё прежний: чужую версию в копию не берём
+  await wipe(['icon-192.png', './']);
+  putPage(V(7), 7);
+  await P.reload(); await P.waitForTimeout(900);
+  eq((await files()).length, 4, 'на сайте страница другой версии — в копию ничего не попало');
+  putPage(V(6), 6);
+  await P.reload();
+  ok(await full(6), 'версии снова совпали — докачалось');
+  eq([Object.keys((await T.doc()).days).length, await quiet(P)], [days, true], 'записи на месте, сообщений нет');
   await T.close();
   // хранилище недоступно (частный режим старых браузеров): приложение всё равно открывается
   T = await open(PHONE, { tag: 'без хранилища' }); P = T.page;
@@ -2016,6 +2121,30 @@ async function edges() {
   await vis(P, 'hidden'); await vis(P, 'visible', at('2026-12-20T20:00:00'));
   eq(await T.shown(), TODAY, 'вернулась вечером — открыт сегодняшний день');
   eq(await T.text('.dh'), 'Сегодня', 'и заголовок — «Сегодня»');
+  await T.close();
+
+  // место на устройстве кончилось: запасные копии уступают место записям, последняя остаётся
+  T = await open(PHONE, { doc: demo(30, NOW), tag: 'нет места' }); P = T.page;
+  const BAKS = ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', TODAY];
+  // забить хранилище до отказа
+  const fill = () => P.evaluate(() => { let n = 1 << 20, i = Object.keys(localStorage).length; while (n >= 1) { try { localStorage.setItem('чужое:' + i, 'x'.repeat(n)); i++; } catch (e) { n >>= 1; } } });
+  const baks = () => P.evaluate(() => [JSON.parse(localStorage.getItem('bal:baks')), Object.keys(localStorage).filter((k) => k.startsWith('bal:bak:')).map((k) => k.slice(8)).sort()]);
+  await P.evaluate((l) => { for (const d of l) localStorage.setItem('bal:bak:' + d, localStorage.getItem('bal:doc')); localStorage.setItem('bal:baks', JSON.stringify(l)); }, BAKS);
+  await fill();
+  await T.rate('food', 9);
+  eq((await T.day(TODAY)).food, 9, 'места нет — оценка всё равно сохранилась');
+  eq(await baks(), [BAKS.slice(1), BAKS.slice(1)], 'убрана только самая старая запасная копия');
+  ok(!(await P.evaluate(() => document.querySelector('#toast').classList.contains('on'))), 'сообщения о нехватке места нет');
+  // записи больше, чем освобождают все копии: последняя копия остаётся, сообщение появляется, прежние записи целы
+  await fill();
+  await P.evaluate(() => { for (let i = 0; i < 12; i++) DOC.days[Core.addDays('2026-10-01', i)] = Object.assign(Core.emptyDay(), { food: 5, note: 'а'.repeat(2000), u: 1 }); });
+  await T.rate('sport', 7);
+  eq(await baks(), [[TODAY], [TODAY]], 'последняя запасная копия не удаляется');
+  ok((await T.text('#toast')).includes('не хватает места') && await P.evaluate(() => document.querySelector('#toast').classList.contains('on')), 'не помогло — появляется сообщение');
+  eq((await T.day(TODAY)).food, 9, 'то, что было сохранено раньше, цело');
+  await P.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('чужое:')) localStorage.removeItem(k); });
+  await T.rate('sport', 8);
+  eq([(await T.day(TODAY)).sport, (await T.day('2026-10-05')).food], [8, 5], 'место появилось — следующая правка сохраняет всё');
   await T.close();
 
   // «Отменить» возвращает только то, что убрали: оценка, поставленная после, остаётся

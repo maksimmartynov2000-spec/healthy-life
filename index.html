@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-23·223857e2">
-<meta name="app-version" content="9">
+<meta name="app-build" content="2026-12-24·90fc2fa3">
+<meta name="app-version" content="10">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#15111F">
@@ -648,11 +648,12 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const evenFrame = (d, was) => d < 25 || (d < 45 && Math.abs(d - was) < 7);
 
 const store = {
+  full: false, // последняя запись не удалась именно потому, что кончилось место
   get(k, def) {
     try { const v = localStorage.getItem('bal:' + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
   },
   set(k, v) {
-    try { localStorage.setItem('bal:' + k, JSON.stringify(v)); return true; } catch (e) { return false; }
+    try { localStorage.setItem('bal:' + k, JSON.stringify(v)); store.full = false; return true; } catch (e) { store.full = !!e && /quota/i.test(e.name); return false; }
   },
   del(k) { try { localStorage.removeItem('bal:' + k); } catch (e) { /* нет хранилища */ } },
 };
@@ -747,6 +748,9 @@ const Core = (() => {
     } catch (e) { /* возьмём по-простому */ }
     return Array.from(s)[0] || '';
   }
+  // Отметка времени для новой правки: всегда позже прежней отметки этой записи, даже если часы устройства раньше спешили,
+  // — иначе при восстановлении старая копия победила бы исправленное.
+  const stamp = (was, nowMs) => Math.max(nowMs, num(was) + 1);
   // Единый вид журнала: всё лишнее и испорченное отбрасывается, ничего не падает.
   function clean(doc) {
     const out = blank();
@@ -965,7 +969,7 @@ const Core = (() => {
     toDay, fromDay, addDays, diff, isDate, weekday, addMonths, localDate, weekStart, monthLen,
     MONTHS, MONTHS_GEN, MONTHS_SHORT, WD_SHORT, WD_FULL, plural, dayMonth, dateText, dayWd,
     SCALE, REST, score, colorOf, emptyDay, dayOf, rated, hasData, halves, cheerKind,
-    PET, blank, clean, merge, mergeStats, firstGlyph,
+    PET, blank, stamp, clean, merge, mergeStats, firstGlyph,
     groups, factors, layout, nextOrder, factorDays,
     streakLog, streakFood, streakSport, MILESTONES, milestone, ratedCount,
     NIGHT_H, nightDate, draw,
@@ -2987,8 +2991,19 @@ function backupDaily() {
   store.set('baks', list);
 }
 let saveWarned = 0, saved = true; // saved — всё, что в DOC, лежит на устройстве
+// Место кончилось: убираем запасные копии, начиная с самой старой, пока записи не сохранятся. Последняя остаётся всегда.
+function saveDoc() {
+  if (store.set('doc', DOC)) return true;
+  const list = store.get('baks', []);
+  while (store.full && list.length > 1) {
+    store.del('bak:' + list.shift());
+    store.set('baks', list);
+    if (store.set('doc', DOC)) return true;
+  }
+  return false;
+}
 function commit() {
-  saved = store.set('doc', DOC);
+  saved = saveDoc();
   if (!saved && Date.now() - saveWarned > 60000) {
     saveWarned = Date.now();
     toast('Не получилось сохранить: на устройстве не хватает места', { ms: 5000 });
@@ -3029,11 +3044,12 @@ function undoLast() {
 }
 
 // ---------- день ----------
+const touch = (x) => { x.u = Core.stamp(x.u, Date.now()); }; // записали правку: отметка позже прежней
 function dayEdit(d, fn) {
   mutate((doc) => {
     const x = doc.days[d] || (doc.days[d] = Core.emptyDay());
     fn(x);
-    x.u = Date.now();
+    touch(x);
   });
 }
 const canEdit = (d) => d <= todayStr(); // на будущие дни оценки не ставятся
@@ -3092,36 +3108,36 @@ function saveFactor(id, o) {
     const f = doc.factors[id];
     if (!f) return;
     if (f.d) { delete f.d; delete f.to; f.o = Core.nextOrder(doc.factors); }
-    f.name = o.name.trim().slice(0, 40); f.emo = Core.firstGlyph(o.emo); f.g = ensureGroup(doc, o.group); f.k = o.k === 'lv' ? 'lv' : 'yn'; f.u = Date.now();
+    f.name = o.name.trim().slice(0, 40); f.emo = Core.firstGlyph(o.emo); f.g = ensureGroup(doc, o.group); f.k = o.k === 'lv' ? 'lv' : 'yn'; touch(f);
   });
 }
 function removeFactor(id) {
   const f = DOC.factors[id];
   if (!f) return;
-  mutate((doc) => { doc.factors[id].d = 1; doc.factors[id].u = Date.now(); }, '«' + f.name + '» убран из списка',
-    (doc) => { const x = doc.factors[id]; if (x) { delete x.d; x.u = Date.now(); } });
+  mutate((doc) => { doc.factors[id].d = 1; touch(doc.factors[id]); }, '«' + f.name + '» убран из списка',
+    (doc) => { const x = doc.factors[id]; if (x) { delete x.d; touch(x); } });
 }
 function renameGroup(id, name) {
-  mutate((doc) => { const g = doc.groups[id]; if (g) { g.name = name.trim().slice(0, 30); g.u = Date.now(); } });
+  mutate((doc) => { const g = doc.groups[id]; if (g) { g.name = name.trim().slice(0, 30); touch(g); } });
 }
 function removeGroup(id) {
   const g = DOC.groups[id];
   if (!g) return;
   const own = Object.values(DOC.factors).filter((f) => f.g === id).map((f) => f.id);
   mutate((doc) => {
-    doc.groups[id].d = 1; doc.groups[id].u = Date.now();
-    for (const f of Object.values(doc.factors)) if (f.g === id) { f.g = ''; f.u = Date.now(); }
+    doc.groups[id].d = 1; touch(doc.groups[id]);
+    for (const f of Object.values(doc.factors)) if (f.g === id) { f.g = ''; touch(f); }
   }, 'Группа «' + g.name + '» убрана', (doc) => {
     if (!doc.groups[id]) return;
-    delete doc.groups[id].d; doc.groups[id].u = Date.now();
-    for (const x of own) { const f = doc.factors[x]; if (f && !f.g) { f.g = id; f.u = Date.now(); } }
+    delete doc.groups[id].d; touch(doc.groups[id]);
+    for (const x of own) { const f = doc.factors[x]; if (f && !f.g) { f.g = id; touch(f); } }
   });
 }
 function setPetName(name) {
-  mutate((doc) => { doc.pet = { name: name.trim().slice(0, 20) || Core.PET, u: Date.now() }; });
+  mutate((doc) => { doc.pet = { name: name.trim().slice(0, 20) || Core.PET, u: Core.stamp(doc.pet.u, Date.now()) }; });
 }
 function setCheer(on) {
-  mutate((doc) => { doc.set = { cheer: on ? 1 : 0, u: Date.now() }; });
+  mutate((doc) => { doc.set = { cheer: on ? 1 : 0, u: Core.stamp(doc.set.u, Date.now()) }; });
 }
 
 // ---------- фразы без повторов ----------
@@ -4139,7 +4155,7 @@ function nightAsk() {
 // Касание дня открывает его в «Сегодня», касание месяца в виде «Год» — этот месяц в виде «Месяц».
 const monthStart = (ym) => ym + '-01';
 const monthShift = (ym, n) => Core.addMonths(monthStart(ym), n).slice(0, 7);
-const CAL = { jump: true, tops: [], raf: 0, away: null, fx: '', key: '', hs: {}, w: 0 }; // tops — где начинается каждый месяц; hs — высоты месяцев по числу недель; fx — выбранный фактор
+const CAL = { jump: true, tops: [], raf: 0, away: null, fx: '', key: '', hs: {}, w: 0, y0: 0, y: 0 }; // y0 — с какого года начинается нарисованный лист; y — прокрутка перед перерисовкой; tops — где начинается каждый месяц; hs — высоты месяцев по числу недель; fx — выбранный фактор
 const CAL_YEARS = 20;
 const calYear0 = () => +todayStr().slice(0, 4) - CAL_YEARS;
 const calMode = () => (store.get('calmode', 'm') === 'y' ? 'y' : 'm');
@@ -4149,6 +4165,7 @@ const wdRow = (cls) => '<div class="cal-wd' + (cls ? ' ' + cls : '') + '" aria-h
 
 SCREENS.cal = () => {
   const now = todayStr().slice(0, 7), y = calMode() === 'y', f = calFactor();
+  CAL.y = window.scrollY;
   if (!VIEW.month) VIEW.month = now;
   const n = f ? Object.keys(Core.factorDays(DOC, f.id)).length : 0;
   const tools = '<div class="cal-tools">'
@@ -4305,11 +4322,20 @@ function calScrollTo(ym, smooth) {
   }
   window.scrollTo({ top: Math.max(0, top), behavior: smooth && !REDUCED() ? 'smooth' : 'auto' });
 }
+// Наступил Новый год, а календарь открыт: лист начинается уже с другого года — прокручиваем на столько же,
+// чтобы на экране остался тот же месяц. was — где месяцы стояли на прежнем листе.
+function calKeep(was) {
+  const from = was.filter((x) => x[0] <= CAL.y + 1).pop() || was[0], to = from && CAL.tops.find((x) => x[1] === from[1]);
+  if (to) window.scrollTo(0, Math.max(0, CAL.y + to[0] - from[0]));
+}
 AFTER.push(() => {
   if (TAB !== 'cal') { CAL.jump = true; CAL.away = null; CAL.tops = []; return; }
+  const was = CAL.tops, y0 = CAL.y0;
   calHeights();
   calMeasure();
+  CAL.y0 = calYear0();
   if (CAL.jump) { CAL.jump = false; calScrollTo(VIEW.month); }
+  else if (y0 && y0 !== CAL.y0) calKeep(was);
   CAL.away = null;
   calTrack();
 });
@@ -4362,9 +4388,9 @@ ACT['cal-fx'] = () => {
 function calSetFactor(id) {
   CAL.fx = id;
   if (SHEETS.length) closeSheet();
-  const y = window.scrollY;
+  const y = window.scrollY, y0 = CAL.y0;
   render();
-  if (window.scrollY !== y) { window.scrollTo(0, y); calTrack(); }
+  if (CAL.y0 === y0 && window.scrollY !== y) { window.scrollTo(0, y); calTrack(); }
   const c = $('#cal');
   if (c && c.animate && !REDUCED()) c.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
 }

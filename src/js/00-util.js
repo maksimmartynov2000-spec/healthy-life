@@ -13,11 +13,12 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const evenFrame = (d, was) => d < 25 || (d < 45 && Math.abs(d - was) < 7);
 
 const store = {
+  full: false, // последняя запись не удалась именно потому, что кончилось место
   get(k, def) {
     try { const v = localStorage.getItem('bal:' + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
   },
   set(k, v) {
-    try { localStorage.setItem('bal:' + k, JSON.stringify(v)); return true; } catch (e) { return false; }
+    try { localStorage.setItem('bal:' + k, JSON.stringify(v)); store.full = false; return true; } catch (e) { store.full = !!e && /quota/i.test(e.name); return false; }
   },
   del(k) { try { localStorage.removeItem('bal:' + k); } catch (e) { /* нет хранилища */ } },
 };

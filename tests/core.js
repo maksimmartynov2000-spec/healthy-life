@@ -235,6 +235,27 @@ for (const k of ['first', 'log', 'food', 'sport']) ok(MILE_TEXT[k] && MILE_TEXT[
 // в женском роде и на «ты»: без «молодец был», «сделал» и обращения на «вы»
 ok(Object.values(PHRASES).flat().every((t) => !/\b(Вы|вы|вам|вас|ваш\S*)\b/.test(t) && !/(сделал|пришёл|устал|справился|отметил)([ .,!—]|$)/.test(t)), 'фразы на «ты» и в женском роде');
 
+// ---------- отметка времени правки ----------
+{
+  const t = Date.UTC(2026, 11, 20, 6), DAY = 86400000;
+  ok(Core.stamp && Core.stamp(0, t) === t && Core.stamp(undefined, t) === t && Core.stamp(t - 5, t) === t, 'обычная правка — время по часам');
+  ok(Core.stamp && Core.stamp(t, t) === t + 1 && Core.stamp(t + 2 * DAY, t) === t + 2 * DAY + 1, 'часы раньше спешили — отметка всё равно позже прежней');
+  const st = Core.stamp || ((w, n) => n), D = '2026-12-20', day = (food, u) => ({ food, sport: 0, rest: 0, f: {}, note: '', u }), doc = (x) => Object.assign(Core.blank(), { days: { [D]: x } });
+  // телефон спешил на два дня, поставили 3; часы поправили, исправили на 9
+  const old = doc(day(3, t + 2 * DAY)), fixed = doc(day(9, st(t + 2 * DAY, t)));
+  eq([Core.merge(fixed, old).days[D].food, Core.merge(old, fixed).days[D].food], [9, 9], 'прежняя копия не возвращает исправленную оценку, порядок объединения не важен');
+  // второе устройство с верными часами: запись с будущей датой пришла к нему из копии и правится там
+  const two = Core.merge(doc(day(5, t - DAY)), old);
+  eq(two.days[D].food, 3, 'на втором устройстве победила более поздняя отметка');
+  two.days[D].food = 7; two.days[D].u = st(two.days[D].u, t + 1000);
+  eq([Core.merge(old, two).days[D].food, Core.merge(two, old).days[D].food], [7, 7], 'правка на втором устройстве побеждает на обоих');
+  // записи с двух устройств с обычными отметками складываются как раньше; дни из будущего не пропадают
+  const a = doc(day(6, t)), b = doc(day(8, t + 60000));
+  a.days['2027-02-01'] = day(4, t + 40 * DAY);
+  const m = Core.merge(a, b);
+  eq([m.days[D].food, m.days['2027-02-01'].food, m.days['2027-02-01'].u], [8, 4, t + 40 * DAY], 'обычное объединение прежнее, запись с будущей датой цела');
+}
+
 // ---------- копия в облаке ----------
 {
   const DAY = 86400000, t0 = Date.UTC(2026, 11, 20, 6);
