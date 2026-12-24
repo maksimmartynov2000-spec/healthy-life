@@ -77,6 +77,52 @@ for (const [k, land] of [['axel', 1.79], ['turn', 1.17]]) {
   for (let i = 0; i < (land + 0.02) * HZ; i++) { was = Z.P.ry; Z.step(H); w = Math.abs(Z.P.ry - was) / H; }
   ok(w > 1.5, k + ': поворот гаснет на льду, а не вместе с полётом', w.toFixed(2));
 }
-//B
+// ---------- держит позу — не застывает (дыхание не в счёт) ----------
+{
+  const out = [], limp = ['ride']; // ride — заставка: ждёт огонёк на шкале
+  for (const k of ALL) {
+    if (limp.includes(k)) continue;
+    Z.set(); Zef.play(k); let run = 0, best = 0, q = null;
+    for (let i = 0; i < ACTS[k].d * HZ; i++) { Z.step(H); const P = Z.P, c = [P.bx, P.bz, P.ry * 0.43, P.x - Z.pad, P.y, P.roll * 1.7, P.dn]; if (q && len(c.map((x, j) => (x - q[j]) / H)) < 0.022) best = Math.max(best, ++run); else run = 0; q = c; }
+    if (best * H > 0.35) out.push(k + ' ' + (best * H).toFixed(2));
+  }
+  ok(!out.length, 'нет поз, замерших дольше 0,35 с (' + out.length + ')', out.join(', '));
+}
+// ---------- покой: полминуты без повторов ----------
+{
+  Z.set(); const sq = [], gaps = []; let last = 0, dir = 0;
+  for (let i = 0; i < 40 * HZ; i++) { Z.step(H); sq.push(Z.P.sq); const j = sq.length - 1; if (j) { const d = Math.sign(sq[j] - sq[j - 1]); if (d < 0 && dir > 0) { if (last) gaps.push((i - last) * H); last = i; } dir = d || dir; } }
+  ok(gaps.length > 7 && Math.max(...gaps) - Math.min(...gaps) > 0.4 && Math.min(...gaps) > 2.5, 'дыхание неровное, как у живой', gaps.map((x) => x.toFixed(1)).join(' '));
+}
+// ---------- разнобой рук и повторы ----------
+{
+  Z.set(); Zef.play('hop'); let l = 0, r = 0;
+  for (let i = 0; i < 0.6 * HZ; i++) { Z.step(H); if (!l && Z.P.lr > 1.6) l = i * H; if (!r && Z.P.rr > 1.6) r = i * H; }
+  ok(Math.abs(l - r) >= 0.035 && Math.abs(l - r) <= 0.095, 'руки поднимаются не кадр в кадр', (Math.abs(l - r) * 1000).toFixed(0) + ' мс');
+  const one = () => { Zef.play('wave'); let t = 0, top = 0; while (Zef.act) { Z.step(H); t += H; top = Math.max(top, Z.P.lr); } for (let i = 0; i < HZ; i++) Z.step(H); return [t, top]; };
+  Z.set(); const a = [one(), one(), one(), one()];
+  ok(new Set(a.map((x) => x[0].toFixed(2))).size > 2 && a.every((x) => Math.abs(x[0] / a[0][0] - 1) < 0.075), 'повтор движения — чуть иначе', a.map((x) => x.map((y) => y.toFixed(2)).join('/')).join(' '));
+}
+// ---------- повторы и прерывания: коньки на льду, варежки не в теле, в конце — на месте ----------
+{
+  const out = new Set(), see = (k) => { const s = Zef.stats(); if (s.ice < -0.012) out.add(k + ': конёк подо льдом'); if (s.deep > 0.02) out.add(k + ': варежка в теле ' + s.deep.toFixed(2)); if (![s.x, s.y, s.ry, s.sq, s.bx].every(Number.isFinite)) out.add(k + ': числа сломались'); };
+  for (const k of ALL) {
+    if (k === 'ride') continue;
+    Z.set();
+    for (let j = 0; j < 3; j++) { Zef.play(k); for (let i = 0; i < 9 * 60 && Zef.act; i++) { Z.step(1 / 60 / 2); Z.step(1 / 60 / 2); see(k + ' ×' + (j + 1)); } }
+    for (let i = 0; i < 60; i++) Z.step(1 / 60);
+    if (Math.abs(Z.P.x - Z.pad) > 0.05 || Math.abs(Z.P.y) > 0.01 || Math.abs(Math.sin(Z.P.ry / 2)) > 0.03) out.add(k + ': не вернулась на место');
+    Z.set(); Zef.play(k); for (let i = 0; i < ACTS[k].d * 60; i++) Z.step(1 / 120); Zef.play('nod'); for (let i = 0; i < 120; i++) { Z.step(1 / 120); see(k + '→nod'); }
+  }
+  ok(!out.size, 'повторы и прерывания: коньки на льду, варежки не в теле, вернулась на место', [...out].join('; '));
+}
+// ---------- палец: откликается сразу, отпускает мягко ----------
+{
+  Z.set(); for (let i = 0; i < HZ; i++) Z.step(H);
+  const top = () => [Z.dent.x, Z.bX.x]; let a = top(); Zef.press(92, 120); for (let i = 0; i < 12; i++) Z.step(H);
+  ok(len(top().map((x, i) => x - a[i])) > 0.03, 'за 50 мс после касания видно, что проминается', top().join(' '));
+  for (let i = 0; i < HZ / 2; i++) Z.step(H); const v = Z.sq.v; Zef.release(); Z.step(H);
+  ok(Math.abs(Z.sq.v - v) < 0.35, 'отпустили — расправляется мягко', String(Z.sq.v - v));
+}
 console.log(bad ? 'Ошибок: ' + bad + ' из ' + n : 'Всё прошло (' + n + ' проверок)');
 process.exit(bad ? 1 : 0);

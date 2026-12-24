@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 const ROOT = path.resolve(__dirname, '..');
 const args = process.argv.slice(2), opt = Object.fromEntries(args.filter((a) => a.includes('=')).map((a) => [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]));
 const names = args.filter((a) => !a.includes('=')).join(' ').split(/\s+/).filter(Boolean);
-const KNOWN = ['n', 'x', 'from', 'to', 'mood', 'say', 'side', 'wide', 'cols', 'size', 'hour', 'out', 'html'];
+const KNOWN = ['n', 'x', 'from', 'to', 'mood', 'say', 'side', 'wide', 'cols', 'size', 'hour', 'out', 'html', 'into', 'at'];
 const extra = Object.keys(opt).filter((k) => !KNOWN.includes(k));
 if (extra.length) { console.error('Не знаю настройку: ' + extra.join(', ') + '. Есть: ' + KNOWN.join(', ')); process.exit(1); }
 const num = (k, d) => { const v = opt[k] === undefined ? d : +opt[k]; if (!Number.isFinite(v)) { console.error('Нужно число: ' + k + '=' + opt[k]); process.exit(1); } return v; };
@@ -52,6 +52,7 @@ async function today(browser) { // «Сегодня» без заставки: �
     for (const m in MOOD) for (const a of MOOD[m].split(' ')) have.mood[a] = m;
     const lost = names.filter((k) => !have.d[k]);
     if (lost.length) throw new Error('нет такого движения: ' + lost.join(', ') + '\nЕсть: ' + Object.keys(have.d).join(' '));
+    if (opt.into && !have.d[opt.into]) throw new Error('нет такого движения: ' + opt.into);
     if (opt.mood && !have.moods.includes(opt.mood)) throw new Error('нет такого настроения: ' + opt.mood + '\nЕсть: ' + have.moods.join(' '));
     const list = names.length ? [...new Set(names)] : Object.keys(have.d).filter((k) => k !== 'ride'); // ride — только для заставки: едет вдоль шкалы
     const queue = list.slice();
@@ -61,7 +62,8 @@ async function today(browser) { // «Сегодня» без заставки: �
       const clip = { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(opt.wide === '1' ? box.width : Math.min(box.width, 206)), height: Math.round(box.height) };
       const sheet = await page.context().newPage(); // сюда складываем кадры в один лист
       for (let k; (k = queue.shift());) {
-        const from = num('from', 0), to = num('to', have.d[k] + 0.2), dt = N > 1 ? (to - from) / (N - 1) : 0, shots = [];
+        const from = num('from', 0), to = num('to', have.d[k] + 0.2), dt = N > 1 ? (to - from) / (N - 1) : 0, shots = [], AT = num('at', have.d[k] / 2);
+        let cut = !opt.into; // into — чем прервать, at — на какой секунде
         await page.bringToFront();
         await page.evaluate(([k, mood, say, side, start]) => {
           SAY = { d: shownDay(), text: say }; document.querySelector('#say').textContent = nb(say); sayFit();
@@ -70,6 +72,7 @@ async function today(browser) { // «Сегодня» без заставки: �
         }, [k, opt.mood || have.mood[k] || 'idle', SAY, num('side', 1), START]);
         for (let i = 0; i < N; i++) {
           const t = from + i * dt;
+          if (!cut && t >= AT) { cut = true; await page.evaluate(([t, k]) => { Zef.seek(t); Zef.play(k); }, [START + AT, opt.into]); }
           await page.evaluate((t) => Zef.seek(t), START + t);
           shots.push([t.toFixed(2), 'data:image/jpeg;base64,' + (await page.screenshot({ type: 'jpeg', quality: 90, clip })).toString('base64')]);
         }
@@ -78,7 +81,7 @@ async function today(browser) { // «Сегодня» без заставки: �
         await sheet.setContent('<style>body{margin:0;background:#0F0C19;display:grid;grid-template-columns:repeat(' + cols + ',' + clip.width + 'px)}div{position:relative;height:' + clip.height + 'px}img{width:100%;height:100%;display:block}b{position:absolute;left:6px;top:4px;font:700 13px sans-serif;color:#FFFF78;text-shadow:0 0 3px #140A28,0 0 3px #140A28,0 0 3px #140A28}</style>'
           + shots.map(([t, src], i) => '<div><img src="' + src + '"><b>' + (i ? '' : k + ' ') + t + '</b></div>').join(''));
         await sheet.evaluate(() => Promise.all([...document.images].map((x) => x.decode())));
-        await sheet.screenshot({ path: path.join(OUT, k + '.png') });
+        await sheet.screenshot({ path: path.join(OUT, k + (opt.into ? '-' + opt.into : '') + '.png') });
       }
       await page.context().close();
     };

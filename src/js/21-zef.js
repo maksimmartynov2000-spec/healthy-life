@@ -440,7 +440,7 @@ void main(){
   // ---------- поза: мерки, настроения и движения — в 20-moves.js ----------
   const REST_POSE = ZEF_REST, MOODS = ZEF_MOODS, ACTS = ZEF_ACTS, KEYS = Object.keys(REST_POSE);
   let mood = 'idle', M0 = Object.assign({}, REST_POSE); // настроение плавно переходит: пружина без перелёта
-  const NK = KEYS.length, IRY = KEYS.indexOf('ry');
+  const NK = KEYS.length, IRY = KEYS.indexOf('ry'), IPS = KEYS.indexOf('ps');
   // позу переписываем много раз за кадр: готовая строчка на каждую мерку в разы быстрее перебора по именам
   const copy = new Function('a', 'b', KEYS.map((k) => 'a.' + k + '=b.' + k).join(';') + ';return a'); // a ← b
   const list = new Function('a', 'b', KEYS.map((k, i) => 'a[' + i + ']=b.' + k).join(';') + ';return a'); // поза → числа по порядку
@@ -459,13 +459,13 @@ void main(){
   const spring = (v) => ({ x: v || 0, v: 0 });
   const step = (s, to, k, d, dt) => { s.v += ((to - s.x) * k - s.v * d) * dt; s.x += s.v * dt; };
   let sq, bX, bZ, tW, dent, knee, mB, mA, mO, mT, T, // m* — наушники: подпрыгивают вместе, вразнобой, разлетаются, отстают в повороте
-    prev, tails, parts, blink, seed, glance, next, trick, bags, lean; // lean — переносит вес с ноги на ногу; glance — глаза сами чуть перебегают; next, trick — когда чем-нибудь заняться и когда показать трюк
+    prev, tails, parts, blink, seed, glance, next, trick, bags, lean, breath, live, sway, relax, did; // lean — переносит вес с ноги на ногу; glance — глаза сами чуть перебегают; next, trick — когда чем-нибудь заняться и когда показать трюк
   const PMAX = 90, SNOW = 24;
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // свои случайные: сцена заставки повторяется
   function reset() {
     sq = spring(); bX = spring(); bZ = spring(); tW = spring(); dent = spring(); dent.p = [0, 0, BR]; dent.n = [0, 0, -1]; dent.on = 0; knee = spring();
     mB = spring(); mA = spring(); mO = spring(); mT = spring();
-    T = 0; prev = null; parts = []; blink = { at: 1.6, t: -1 }; seed = 20261222; glance = { x: 0, y: 0, tx: 0, ty: 0, at: 2.4 }; next = 4.5; trick = 45; bags = {};
+    T = 0; prev = null; parts = []; blink = { at: 1.6, t: -1 }; seed = 20261222; glance = { x: 0, y: 0, tx: 0, ty: 0, at: 2.4 }; next = 4.5; trick = 45; bags = {}; breath = { p: 0.21, hz: 0.28, dep: 1 }; live = 0; sway = 0; relax = 0; did = {};
     act = null; queue = []; scripted = null; fade = null; tails = null; soft = null; edge = [0, 0]; go[0] = go[1] = 0; air = null; quiet = 1; rawDt = 0; aheadN = 0; camZ = 1; camV = 0; lean = { x: 0, v: 0, to: 0, at: 3.4 }; pad = 0; padV = 0; prop = ''; flame = 0; flip = 1;
   }
   // та же деформация, что в шейдере: где окажется точка тела
@@ -559,6 +559,9 @@ void main(){
   let temper = null; // чем занята сегодня: {idle: [ещё мелочи], calm: не показывать трюки}
 
   const seenY = (y, z) => (Math.cos(TILT) * y - Math.sin(TILT) * z) / (1 - (Math.sin(TILT) * y + Math.cos(TILT) * z) / DIST); // на какой высоте точка видна: ближе и выше — кажется выше
+  const BASE = Object.assign({}, REST_POSE), BACK = Object.assign({}, REST_POSE); // поза до движения; поза движения чуть раньше — для руки, которая догоняет
+  const LAG = 0.065, ARM = { l: KEYS.filter((k) => /^l[rfkuvwqtm]$/.test(k)), r: KEYS.filter((k) => /^r[rfkuvwqtm]$/.test(k)) }; // на сколько секунд одна рука позади другой
+  const HOLD = [0.034, 0.020, 0.040, 0.010, 1]; // чем живёт, пока держит позу: вбок, вперёд, поворот, наклон, темп; своё у движения — поле hold
   const aim = [0, 0]; let aheadN = 0; // куда сдвинуться и какая высота впереди
   const AHEAD = Object.assign({}, REST_POSE); // поза, какой она будет чуть позже
 
@@ -572,8 +575,10 @@ void main(){
     }
     copy(P, M0);
     // дыхание, покачивание, моргание, взгляд
-    const slow = mood === 'sleep' ? 0.55 : 1, br = Math.sin(T * 1.75 * slow);
-    P.sq += 0.014 * br; P.bx += 0.014 * Math.sin(T * 0.83); P.roll += 0.008 * Math.sin(T * 0.83 + 0.5);
+    const B = breath; B.p += dt * B.hz * (mood === 'sleep' ? 0.55 : 1);
+    if (B.p >= 1) { B.p -= 1; B.hz = 0.205 + rand() * 0.13; B.dep = 0.82 + rand() * 0.36; } // каждый вдох своей длины и глубины; вдох короче выдоха
+    const br = -1 + B.dep * (B.p < 0.42 ? 1 - Math.cos(Math.PI * B.p / 0.42) : 1 + Math.cos(Math.PI * (B.p - 0.42) / 0.58));
+    P.sq += 0.014 * br; P.bx += 0.010 * Math.sin(T * 0.83) + 0.009 * Math.sin(T * 0.47); P.roll += 0.008 * Math.sin(T * 0.61 + 0.5);
     P.lr += 0.04 * br; P.rr += 0.04 * br; P.bl += 0.002 * br; P.br += 0.002 * br;
     if (T > glance.at) { const far = rand() < 0.45; glance.tx = far ? (rand() - 0.5) * 0.03 : 0; glance.ty = far ? (rand() - 0.4) * 0.012 : 0; glance.at = T + 0.7 + rand() * 2.4; }
     const kg = 1 - Math.exp(-dt * 22); glance.x += (glance.tx - glance.x) * kg; glance.y += (glance.ty - glance.y) * kg;
@@ -583,12 +588,22 @@ void main(){
     lean.v += (14 * (lean.to - lean.x) - 7.4 * lean.v) * dt; lean.x += lean.v * dt;
     if (Math.abs(lean.x) > 0.002) { const w = lean.x, f = w > 0 ? 'f1' : 'f2', q = Math.abs(w); P.x += 0.030 * w; P.f1x -= 0.030 * w; P.f2x -= 0.030 * w; P.bx -= 0.034 * w; P.dn += 0.012 * q; P[f + 'p'] -= 0.16 * q; P[f + 'a'] -= 0.14 * w; }
     // движение
+    let pose = -1, hold = HOLD; // pose — как быстро сейчас идёт само движение
     if (!act && queue.length && T >= queue[0].at) start(queue.shift());
     if (act) {
-      const t = T - act.at, A = ACTS[act.k];
-      if (A.ev) for (const e of A.ev) if (t >= e[0] && t - dt < e[0]) emit(e[1], e[2]);
-      A.f(Math.min(t, A.d), P, act.o, room());
-      copy(AHEAD, M0); A.f(Math.min(t + 0.1, A.d), AHEAD, act.o, room()); go[0] = (AHEAD.x - P.x) * 10; go[1] = (AHEAD.z - P.z) * 10; // куда поедет в следующий миг: туда заранее смотрят коньки
+      const pace = act.pace || 1, t = (T - act.at) * pace, A = ACTS[act.k], q = room();
+      if (A.ev) for (const e of A.ev) if (t >= e[0] && t - dt * pace < e[0]) emit(e[1], e[2]);
+      copy(BASE, P); A.f(Math.min(t, A.d), P, act.o, q);
+      copy(AHEAD, BASE); A.f(Math.min(t + 0.1, A.d), AHEAD, act.o, q); go[0] = (AHEAD.x - P.x) * 10 * pace; go[1] = (AHEAD.z - P.z) * 10 * pace; // куда поедет в следующий миг: туда заранее смотрят коньки
+      pose = Math.abs(AHEAD.bx - P.bx) + Math.abs(AHEAD.bz - P.bz) + Math.abs(AHEAD.ry - P.ry) + Math.abs(AHEAD.roll - P.roll) + Math.abs(AHEAD.dn - P.dn) + 2 * Math.abs(AHEAD.x - P.x) + 2 * Math.abs(AHEAD.y - P.y);
+      hold = A.hold || HOLD;
+      const lead = 0.7 * S(t, 0, 0.12); // глаза и брови — раньше тела
+      P.lx += (AHEAD.lx - P.lx) * lead; P.ly += (AHEAD.ly - P.ly) * lead; P.bl += (AHEAD.bl - P.bl) * lead; P.br += (AHEAD.br - P.br) * lead;
+      if (!A.sync && t < A.d) { // руки не кадр в кадр: вторая чуть догоняет первую
+        copy(BACK, BASE); A.f(Math.min(t, A.d) - LAG * S(t, 0, 0.2) * (1 - S(t, A.d - 0.4, A.d)), BACK, act.o, q);
+        for (const k of ARM[act.late || 'r']) P[k] = BACK[k];
+      }
+      if (act.amp) { const w = act.amp; P.bx = mix(BASE.bx, P.bx, w); P.bz = mix(BASE.bz, P.bz, w); P.tw = mix(BASE.tw, P.tw, w); P.lr = mix(BASE.lr, P.lr, w); P.rr = mix(BASE.rr, P.rr, w); }
       flame = A.flame && t > A.flame[0] && t < A.flame[1] ? Math.min(1, (t - A.flame[0]) * 5, (A.flame[1] - t) * 9) : 0;
       if (t >= A.d) { unwind(Math.round(P.ry / TAU)); go[0] = go[1] = 0; act = null; flame = 0; next = T + 4.6 + rand() * 2.8; }
     } else if (idleOn && T > next) { // сама себя развлекает: мелочь каждые 5–8 секунд, трюк — примерно раз в минуту
@@ -600,13 +615,20 @@ void main(){
         play(k, { s: rand() < 0.5 ? -1 : 1 });
       }
     }
-    if (prop && P.ps < 0.01 && !(act && ACTS[act.k].prop === prop)) prop = '';
-    pen = prop === 'book' && (act && ACTS[act.k].prop ? act.k === 'jot' : pen); // запись прервали — карандаш убирается вместе с книжкой
+    // держит позу — не застывает: тело и руки понемногу дышат, покачиваются, переносят вес
+    live += ((mood === 'sleep' ? 0.1 : pose < 0 ? 0.3 : 1 - S(pose, 0.004, 0.035)) - live) * (1 - Math.exp(-dt * 7)); sway += dt * hold[4];
+    if (live > 0.004) {
+      const a = Math.sin(sway * 1.9), b = Math.sin(sway * 1.27 + 1.1), c = Math.sin(sway * 2.6 + 2.3);
+      P.bx += live * hold[0] * (0.7 * a + 0.3 * b); P.bz += live * hold[1] * (0.6 * b + 0.4 * c); P.ry += live * hold[2] * b; P.roll += live * hold[3] * a; P.dn += live * 0.006 * (1 + c);
+      P.lr += live * 0.045 * b; P.rr += live * 0.045 * c; const u = live * 0.006; P.lv += u * b; P.rv += u * b;
+    }
     if (fade) { // движение прервали новым: прежнее ещё чуть катится со своей скоростью и на ходу перетекает в новое
       const s = T - fade.t, k = 1 - S(s, 0, fade.d), c = COAST * (1 - Math.exp(-s / COAST));
-      if (k <= 0) fade = null; else { const y = P.y; blend(P, fade.from, fade.v, c, k); if (fade.air) P.y = y; }
+      if (k <= 0) fade = null; else { const y = P.y, h = P.ps; blend(P, fade.from, fade.v, c, k); if (fade.air) P.y = y; P.ps = Math.max(h, fade.from[IPS] * (1 - S(s, 0, 0.16))); } // предмет прячется, пока варежки ещё рядом
     }
     if (air) { air.v -= GRAV * dt; air.y += air.v * dt; if (air.y > 0) P.y += air.y; else air = null; }
+    if (prop && P.ps < 0.01 && !(act && ACTS[act.k].prop === prop)) prop = '';
+    pen = prop === 'book' && (act && ACTS[act.k].prop ? act.k === 'jot' : pen); // запись прервали — карандаш убирается вместе с книжкой
     { const o = raw0; raw0 = raw; raw = list(o, P); rawDt = dt; }
     quiet += ((act ? 0 : 1) - quiet) * (1 - Math.exp(-dt * 10)); P.lx += glance.x * quiet; P.ly += glance.y * 0.8 * quiet;
     if (T > blink.at) { blink.t = T; blink.at = T + (rand() < 0.18 ? 0.32 : 2.0 + rand() * 3); } // изредка — два раза подряд
@@ -620,7 +642,7 @@ void main(){
       const q = room(), z = zoomOf(host), m0 = prop === 'bell' ? 0.30 : 0.17;
       for (let i = 0; i < (act ? 5 : 1); i++) {
         let Q = P;
-        if (i) { Q = copy(AHEAD, M0); if (act) { const t = T - act.at + i * 0.13; if (t < ACTS[act.k].d) ACTS[act.k].f(t, Q, act.o, q); } if (air) { const j = i * 0.13; Q.y += Math.max(0, air.y + air.v * j - GRAV * j * j / 2); } }
+        if (i) { Q = copy(AHEAD, M0); if (act) { const t = (T - act.at) * (act.pace || 1) + i * 0.13; if (t < ACTS[act.k].d) ACTS[act.k].f(t, Q, act.o, q); } if (air) { const j = i * 0.13; Q.y += Math.max(0, air.y + air.v * j - GRAV * j * j / 2); } }
         let lo = Q.x - BR, hi = Q.x + BR; const m = m0 + 0.3 * Math.max(Q.lm, Q.rm);
         const fly = S(Q.y, 0.01, 0.1); high = Math.max(high, seenY(Q.y + HIP - Q.dn + BH * (1 + Math.max(0, Q.sq) + 0.09 * fly) + 0.13 + 0.03 * fly, Q.z));
         for (const s of [-1, 1]) { const c = armAt(Q, s).c, h = c[1] / BH; high = Math.max(high, seenY(Q.y + HIP - Q.dn + c[1] * (1 + Q.sq + 0.09 * fly) + 0.18 + 0.03 * fly, Q.z + Math.cos(Q.ry) * c[2])); if (i > 3) continue; const x = Q.x + Math.cos(Q.ry) * (c[0] + Q.bx * h * h) + Math.sin(Q.ry) * c[2] + Math.sin(Q.roll) * (HIP + c[1]), y = x * (1 + Math.max(0, Q.z + Math.cos(Q.ry) * c[2]) / DIST); lo = Math.min(lo, y); hi = Math.max(hi, y); }
@@ -655,6 +677,7 @@ void main(){
       prev.vx = vx; prev.vy = vy; prev.vz = vz; prev.w = w;
     } else prev = { vx: 0, vy: 0, vz: 0, w: 0 };
     prev.x = P.x; prev.y = P.y; prev.z = P.z; prev.ry = P.ry;
+    if (relax) { const k = relax * (1 - Math.exp(-dt * 26)); sq.v += k; relax = relax < 0.01 ? 0 : relax - k; } // палец отпустили: расправляется мягко
     const sv = sq.v, bv = bX.v;
     step(sq, P.sq - 0.09 * dent.on, 210, 10.5, dt); step(bX, P.bx, 120, 8.5, dt); step(bZ, P.bz, 120, 8.5, dt); step(tW, P.tw, 150, 9, dt);
     step(knee, 0, 250, 15, dt); knee.x = clamp(knee.x, -0.03, 0.16);
@@ -678,7 +701,7 @@ void main(){
     }
     parts = parts.filter((p) => p.t < p.d);
   }
-  function start(a) { act = a; const p = ACTS[a.k].prop; if (p) prop = p; }
+  function start(a) { act = a; const p = ACTS[a.k].prop; if (p) { if (fade && prop !== p) fade.from[IPS] = 0; prop = p; } }
 
   // ---------- руки и ножки по точкам, варежки и ботинки — матрицами ----------
   const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1e-5; return [a[0] / l, a[1] / l, a[2] / l]; };
@@ -714,7 +737,7 @@ void main(){
       if (k <= 0.001) return;
       const g = [s * (BR + 0.15 + 0.10 * S(pt[1], 0.5, 0.9) * S(Math.abs(pt[0]), 0.3, 0.6)), mix(SHOULDER, pt[1], 0.35) - 0.10, clamp(pt[2] * 0.62, 0.06, 0.52)], up2 = S(pt[1], 0.86, 0.97); g[0] += s * 0.12 * up2; g[1] += 0.30 * up2; // ко лбу — локоть выше и дальше: рука не ложится на глаза
       const q = clamp(Q[n + 'q'], 0, 1); if (q) { g[0] = mix(g[0], s * (Math.abs(pt[0]) + 0.34), q); g[1] = mix(g[1], pt[1] - 0.05, q); g[2] = mix(g[2], pt[2] * 0.66, q); }
-      c = around(c, pt, k); e = around(e, g, k); d = veer(d, norm([pt[0] - g[0], pt[1] - g[1], pt[2] - g[2]]), k);
+      c = around(c, pt, k); { const w = 1 + 0.34 * k * (1 - k); c[0] *= w; c[2] *= w; } e = around(e, g, k); d = veer(d, norm([pt[0] - g[0], pt[1] - g[1], pt[2] - g[2]]), k);
       const h2 = [-0.7 * s, 0.75, 0.15]; h = h.map((v, i) => mix(v, h2[i], k));
     };
     reach([Q[n + 'u'] * s, Q[n + 'v'], Q[n + 'w']], clamp(Q[n + 'k'], 0, 1));
@@ -1075,14 +1098,14 @@ void main(){
     sq.x = P.sq; bX.x = P.bx; bZ.x = P.bz; RM = rootMatrix(P);
     const i = idleOn; idleOn = false;
     for (let j = 0; j < 90; j++) advance(1 / 90);
-    parts = []; T = 0; blink = { at: 1.6, t: -1 }; glance = { x: 0, y: 0, tx: 0, ty: 0, at: 2.4 }; next = 4.5; idleOn = i;
+    parts = []; T = 0; blink = { at: 1.6, t: -1 }; glance = { x: 0, y: 0, tx: 0, ty: 0, at: 2.4 }; next = 4.5; breath.p = 0.21; breath.dep = 1; live = 0.3; sway = 0; did = {}; idleOn = i;
   }
   function unwind(n) { // полные обороты — долой: лицо смотрит туда же, а раскручиваться назад не надо
     if (!n) return;
     P.ry -= n * TAU; if (prev) prev.ry -= n * TAU;
     for (const q of [raw, raw0, fade && fade.from]) if (q) q[IRY] -= n * TAU;
   }
-  const COAST = 0.11, GRAV = 8; // сколько ещё катится прерванное движение; как быстро падает, если прервали в прыжке
+  const COAST = 0.11, GRAV = 11; // сколько ещё катится прерванное движение; как быстро падает, если прервали в прыжке
   const HANDY = { lu: 'lk', lv: 'lk', lw: 'lk', ru: 'rk', rv: 'rk', rw: 'rk' }; // место варежки у тела: пока она туда не дошла, скорость этих чисел ничего не значит
   function cross() { // уходим из движения посреди хода: запомнить позу и скорость
     if ((!act && !fade) || !prev || !rawDt) return;
@@ -1098,11 +1121,14 @@ void main(){
   function play(k, o) {
     if (!ACTS[k] || !host) return; // нет 3D — на экране картинка, двигать нечего
     queue = []; cross();
-    start({ k, at: T, o: o || {} });
+    const a = { k, at: T, o: o || {}, late: k === 'five' && o && o.s < 0 ? 'r' : k === 'five' ? 'l' : 'r' };
+    if (did[k]) { const v = () => { const x = rand() * 2 - 1; return Math.abs(x) < 0.35 ? x + (x < 0 ? -0.35 : 0.35) : x; }; a.pace = 1 + 0.06 * v(); a.amp = 1 + 0.08 * v(); if (k !== 'five') a.late = rand() < 0.5 ? 'l' : 'r'; } // то же ещё раз — чуть иначе: темп, размах, какая рука первая
+    did[k] = 1;
+    start(a);
     kick();
   }
   // следующее движение — когда закончится нынешнее; любое новое его отменяет
-  function then(k, gap) { if (ACTS[k] && host) { queue.push({ k, at: (act ? act.at + ACTS[act.k].d : T) + (gap === undefined ? 0.3 : gap), o: {} }); kick(); } }
+  function then(k, gap) { if (ACTS[k] && host) { queue.push({ k, at: (act ? act.at + ACTS[act.k].d / (act.pace || 1) : T) + (gap === undefined ? 0.3 : gap), o: {} }); kick(); } }
   // чем занята сегодня: {idle: [ещё мелочи], calm: трюки не показывать}
   function setTemper(t) { const s = JSON.stringify(t || null); if (s === JSON.stringify(temper)) return; temper = t || null; if (bags) bags.idle = null; }
   function toLocal(cx, cy) { // точка экрана → единицы рисунка: x от середины льда, y от льда
@@ -1136,7 +1162,7 @@ void main(){
     dent.on = 1; bX.v -= Math.sin(a) * 1.6;
     kick();
   }
-  function release() { if (dent && dent.on) { dent.on = 0; sq.v += 1.1; kick(); } }
+  function release() { if (dent && dent.on) { dent.on = 0; relax = 1.2; kick(); } }
   function nudge(v) { if (bX && prev) { bX.v += v; kick(); } } // толчок вбок: день перелистнули
   // сценарий заставки: [[секунда, движение или 'mood:имя', параметры], …]; положение по времени одно и то же
   function script(list, idle) { queue = []; idleOn = !!idle; scripted = list.map(([t, k, o]) => ({ k, at: t, o: o || {} })); }
