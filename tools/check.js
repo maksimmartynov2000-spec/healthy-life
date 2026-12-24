@@ -1252,7 +1252,7 @@ async function updates() {
 }
 
 // ======================================================================================================
-// Заставка: все шесть сцен на всех экранах (последний кадр), ход по секундам, касание, «уменьшение движения».
+// Заставка: все двенадцать сцен на всех экранах (последний кадр), ход по секундам, касание, «уменьшение движения».
 function splashProbe() {
   const W = window.innerWidth, H = window.innerHeight, bad = [];
   const sp = document.querySelector('#splash'), stage = sp.querySelector('.sp-stage');
@@ -1267,7 +1267,7 @@ function splashProbe() {
     if (r.left < -0.5 || r.top < -0.5 || r.right > W + 0.5 || r.bottom > H + 0.5) bad.push('за краем: ' + name(el));
   }
   // 2. текст не мельче 12 px и не обрезан, название и подпись — в одну строку
-  for (const el of [...sp.querySelectorAll('.sp-chip, .sp-wd, .sp-say, .sp-rh span, .sp-rv i, .sp-rv b, .sp-pl, .sp-title, .sp-sub, .sp-hint')]) {
+  for (const el of [...sp.querySelectorAll('.sp-chip, .sp-wd, .sp-say, .sp-word, .sp-txt, .sp-rh span, .sp-rv i, .sp-rv b, .sp-pl, .sp-title, .sp-sub, .sp-hint')]) {
     const cs = getComputedStyle(el), fs = parseFloat(cs.fontSize);
     if (fs < 12) bad.push('мелко (' + fs.toFixed(1) + '): ' + name(el));
     if (el.scrollWidth > el.clientWidth + 1) bad.push('текст обрезан: ' + name(el));
@@ -1299,7 +1299,7 @@ function splashProbe() {
     if (m.left < 0 || m.right > W || m.top < 0 || m.bottom > H) bad.push('Мелли за краем');
     return m;
   };
-  const things = [...stage.querySelectorAll('.sp-chip, .sp-day, .sp-mel, .sp-say, .sp-card, .sp-wd, .sp-gem, .sp-moon')];
+  const things = [...stage.querySelectorAll('.sp-chip, .sp-day, .sp-mel, .sp-say, .sp-card, .sp-wd, .sp-gem, .sp-stage > .sp-moon, .sp-win, .sp-sill, .sp-note, .sp-word, .sp-lamp')].filter((el) => parseFloat(getComputedStyle(el).opacity) > 0.05);
   for (let i = 0; i < things.length; i++) for (let j = i + 1; j < things.length; j++) {
     const a = body(things[i]), b = body(things[j]);
     const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
@@ -1333,12 +1333,12 @@ function splashProbe() {
   });
   return { bad: [...new Set(bad)].slice(0, 10), u, scene: +sp.dataset.scene, land };
 }
-const SCENES = ['Две половинки', 'Шкала', 'Неделя', 'День отдыха', 'Что влияло', 'Один день не решает'];
+const SCENES = ['Две половинки', 'Шкала', 'Неделя', 'День отдыха', 'Что влияло', 'Один день не решает', 'Каток', 'Заметка', 'Месяц', 'Какао вечером', 'Дышим вместе', 'Круглый год'];
 async function splashView() {
   console.log('Заставка на всех экранах:');
   // --- последний кадр каждой сцены на каждом экране ---
   for (const [sz, w, h, mouse] of SIZES) {
-    for (let n = 1; n <= 6; n++) {
+    for (let n = 1; n <= SCENES.length; n++) {
       const T = await open([w, h], { doc: demo(10, NOW), splash: true, mouse: !!mouse, url: URL0 + '?scene=' + n, tag: 'заставка ' + sz });
       await T.page.evaluate(() => { window.__splash.seek(9600); document.querySelector('#splash').classList.add('can'); });
       await T.page.waitForTimeout(750);
@@ -1366,7 +1366,7 @@ async function splash() {
   const until = async (P, ms) => { const t = await pnow(P); if (t < ms) await P.waitForTimeout(ms - t); };
   const on = (P) => P.evaluate(() => !!document.querySelector('#splash:not(.out)') && window.__splash.on);
   // --- сцена строится по шагам; анимируются только transform и opacity (у стрелок — ещё штрих) ---
-  for (let n = 1; n <= 6; n++) {
+  for (let n = 1; n <= SCENES.length; n++) {
     const T = await open([393, 852], { doc: demo(10, NOW), splash: true, url: URL0 + '?scene=' + n, tag: 'заставка шаги' }), P = T.page;
     const seen = [];
     for (const ms of [250, 1500, 2700, 3900, 5100, 6600]) {
@@ -1382,7 +1382,7 @@ async function splash() {
       const sp = document.querySelector('#splash'), props = new Set();
       for (const a of sp.getAnimations({ subtree: true })) if (a.effect && a.effect.getKeyframes) for (const k of a.effect.getKeyframes()) for (const p of Object.keys(k)) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(p)) props.add(p);
       window.__splash.seek(100);
-      const dots = [...sp.querySelectorAll('.sp-arr path')].filter((p) => parseFloat(getComputedStyle(p).opacity) > 0).length; // до своей секунды стрелки не видно совсем
+      const dots = [...sp.querySelectorAll('.sp-arr path, .sp-wire path')].filter((p) => parseFloat(getComputedStyle(p).opacity) > 0).length; // до своей секунды стрелки не видно совсем
       return { props: [...props].sort(), dots };
     });
     ok(st.props.every((p) => ['opacity', 'transform', 'strokeDashoffset'].includes(p)), 'сцена ' + n + ': анимируются только transform и opacity (у стрелок — штрих)', st.props.join(', '));
@@ -1423,13 +1423,21 @@ async function splash() {
   ok(await P.locator('#splash').count() === 0 && gone > 9900 && gone < 11400, 'без касания заставка закрылась сама через 10 с (' + (gone / 1000).toFixed(1) + ')');
   await T.close();
 
-  // --- сцена случайная, но не та же, что в прошлый раз; ?scene= — нужная ---
+  // --- сцены вперемешку и без повторов, пока не показаны все; ?scene= — нужная ---
   T = await open([393, 852], { doc: demo(10, NOW), splash: true, tag: 'заставка сцены' }); P = T.page;
-  const seq = [await P.evaluate(() => window.__splash.scene)];
-  for (let i = 0; i < 14; i++) { await P.reload(); await P.waitForTimeout(60); seq.push(await P.evaluate(() => window.__splash.scene)); }
-  ok(seq.every((x, i) => x >= 1 && x <= 6 && (!i || x !== seq[i - 1])) && new Set(seq).size >= 4, 'сцена каждый раз другая, не та же, что в прошлый раз (' + seq.join(' ') + ')');
-  await P.goto(URL0 + '?scene=4'); await P.waitForTimeout(80);
-  eq(await P.evaluate(() => [window.__splash.scene, window.__splash.names.length]), [4, 6], '?scene=4 — четвёртая сцена из шести');
+  const N = SCENES.length, seq = [await P.evaluate(() => window.__splash.scene)];
+  eq(await P.evaluate(() => window.__splash.names), SCENES, 'сцен двенадцать, прежние шесть — на своих местах');
+  for (let i = 1; i < N * 2; i++) { await P.reload(); await P.waitForTimeout(60); seq.push(await P.evaluate(() => window.__splash.scene)); }
+  ok(new Set(seq.slice(0, N)).size === N && new Set(seq.slice(N)).size === N && seq.every((x, i) => !i || x !== seq[i - 1]), 'сцены не повторяются, пока не показаны все (' + seq.join(' ') + ')');
+  await P.goto(URL0 + '?scene=12'); await P.waitForTimeout(80);
+  eq(await P.evaluate(() => window.__splash.scene), 12, '?scene=12 — двенадцатая сцена');
+  // до версии 12 на устройстве лежал номер прошлой сцены; испорченная запись тоже не мешает
+  for (const old of ['3', '{"left":"x"}', 'null', '99']) {
+    await P.goto(URL0 + '?splash=0'); await P.evaluate((v) => localStorage.setItem('bal:splash', v), old);
+    await P.goto(URL0); await P.waitForTimeout(80);
+    const r = await P.evaluate(() => [window.__splash.on, window.__splash.scene]);
+    ok(r[0] && r[1] >= 1 && r[1] <= N && r[1] !== (old === '3' ? 3 : 0), 'прежняя запись о заставке «' + old + '» — сцена выбрана (' + r[1] + ')');
+  }
   await T.close();
 
   // --- «уменьшение движения»: сразу последний кадр ---
@@ -1450,6 +1458,14 @@ async function splash() {
       await P.touchscreen.tap(196, 400); await P.waitForTimeout(80);
       ok(await P.locator('#splash').count() === 0, '«уменьшение движения»: после 5-й секунды касание открывает приложение');
     }
+    await T.close();
+  }
+
+  for (const n of [7, 8, 9, 10, 11, 12]) {
+    T = await open([393, 852], { doc: demo(10, NOW), splash: true, reduced: true, url: URL0 + '?scene=' + n, tag: 'заставка без движения ' + n }); P = T.page;
+    const r = await P.evaluate(splashProbe), run = await P.evaluate(() => document.querySelector('#splash').getAnimations({ subtree: true }).length);
+    ok(!run && !r.bad.filter((b) => !/Коснитесь/.test(b)).length, '«уменьшение движения», сцена ' + n + ': сразу последний кадр', run + ' ' + r.bad.join('; '));
+    await T.shot('splash-reduced-' + n);
     await T.close();
   }
 
@@ -1860,7 +1876,7 @@ async function zef() {
   await T.close();
 
   // заставка: сцены с Мелли; после неё — «Сегодня», машет
-  for (const n of [2, 3, 4, 6]) {
+  for (const n of [2, 3, 4, 6, 7, 8, 10, 11, 12]) {
     T = await open([393, 852], { doc: demo(10, NOW), splash: true, gl: true, dpr: 2, url: URL0 + '?scene=' + n, tag: '3D заставка ' + n }); P = T.page;
     ok(await live(P) && await home(P, '#splash'), 'заставка, сцена ' + n + ': Мелли живая');
     await P.evaluate(() => window.__splash.seek(9900)); await P.waitForTimeout(150);
@@ -2366,7 +2382,7 @@ async function firstFrames() {
     window.Zef0 = () => { try { return Zef.stats(); } catch (e) { return null; } };
   };
   const PHONE_GL = { link: 45, first: 35, draw: 2 };
-  for (const n of [1, 2, 3, 4, 5, 6]) {
+  for (let n = 1; n <= SCENES.length; n++) {
     const T = await open(PHONE, { doc: demo(30, NOW), splash: true, fake: PHONE_GL, probe, url: URL0 + '?scene=' + n, tag: 'первые кадры ' + n }), P = T.page;
     await P.waitForFunction(() => window.__splash.t0 && performance.now() - window.__splash.t0 > 1500);
     const r = await P.evaluate(() => {
