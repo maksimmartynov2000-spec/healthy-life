@@ -14,19 +14,10 @@ if (started()) keepStorage();
 // приложение нарисовано — заставка может показать «Коснитесь, чтобы начать»; вопрос после полуночи — когда она уйдёт
 if (!window.__holdSplash) Splash.ready(); // __holdSplash — для проверок: «приложение ещё грузится»
 Splash.after(() => setTimeout(nightAsk, 450));
-// Мелли: пока её не видно (заставка или окно поверх, экран давно не трогали) — не рисуем
-Zef.hold = (el) => (Splash.on && !el.closest('#splash')) || (SHEETS.length > 0 && !el.closest('.sheet-wrap, .mile')) || (!Splash.on && !el.closest('.mile, #splash') && Date.now() - TOUCHED > 120000);
 Splash.after(() => {
   TOUCHED = Date.now();
-  const onSplash = Splash.pet; // она ещё на уходящей заставке — переедет, когда та погаснет
-  const hello = () => {
-    if (onSplash) { if (started()) petMount(); else introMounted(); }
-    Zef.wake();
-    if (BACK) return; // обновились в фоне — всё как было, без приветствий
-    if (!started()) introHello();
-    else if (Zef.at && Zef.at === $('#tswipe .pet .zef') && Zef.moodName !== 'sleep') React.hello(onSplash ? 'wave' : 'enter');
-  };
-  if (onSplash) setTimeout(hello, 500); else hello();
+  if (BACK) return; // обновились в фоне — всё как было, без приветствий
+  if (started()) { if (TAB === 'today') React.hello(true); } else introHello();
 });
 // копия в облаке (если подключена): раз в неделю, когда приложение открыли, вернулись в него или появилась связь
 Splash.after(() => setTimeout(() => Cloud.tick(), 1500));
@@ -46,7 +37,7 @@ function wake() {
   if (SAY && long) SAY = null;
   if (started() && TAB === 'today' && !SAY) sayText(sayOf(shownDay(), Core.dayOf(DOC, shownDay())));
   awayAt = 0;
-  if (long && !Splash.on && started() && !SHEETS.length && Zef.at && Zef.at === $('#tswipe .pet .zef') && Zef.moodName !== 'sleep') React.hello('wave'); // давно не виделись — помашет
+  if (long && !Splash.on && started() && !SHEETS.length && TAB === 'today') React.hello(false); // давно не виделись
   if (!Splash.on) { nightAsk(); Cloud.tick(); }
 }
 window.addEventListener('online', () => { if (!Splash.on) Cloud.tick(true); });

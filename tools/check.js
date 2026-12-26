@@ -1,16 +1,15 @@
 // Проверка приложения в настоящем браузере (Chromium, Playwright).
-//   node tools/check.js              — всё подряд (около 12 минут)
+//   node tools/check.js              — всё подряд (около 9 минут)
 //   node tools/check.js cal night    — только эти части; части можно запускать одновременно, у каждой свои папки
 //   node tools/check.js view size=i12pm,i15 — вид только на этих экранах; quick — iPhone 12 Pro Max и iPad mini лёжа
 // Части: view — все экраны и окна на 11 размерах (нет прокрутки вбок, ничего за краем, кнопки не меньше 44 px, поля
 //   не мельче 16 px, текст не мельче 12 px и не обрезан, окно целиком на экране);
 //   scenes — сценарии касаниями, их тоже можно по одному: day, swipe, night, cal, set, copy, streak, reduced, desk,
-//   rotate, midnight, many; edges — редкие случаи; zef — Мелли в 3D (WebGL настоящий, рисует процессор);
-//   moves — все её движения до одного, react — ответы на заметку, факторы, касания и время суток;
+//   rotate, midnight, many; edges — редкие случаи; orb — кружок дня: наполняется, пружинит,
+//   замирает; react — ответы на заметку, факторы, касание и время суток; first — первые кадры;
 //   sview — последний кадр всех сцен заставки на всех экранах (size= тоже годится), splash — заставка по секундам
 //   (отдельно от тяжёлых частей: в ней важно время); cloud — копия в облаке; upd — обновление в фоне и работа без интернета.
 // GitHub подменён хранилищем в памяти; без подмены любой запрос к нему — ошибка: без ключа приложение в сеть не ходит.
-// Во всех частях, кроме zef, moves и react, 3D выключено (window.__noGl): вместо Мелли — её картинка, так быстрее.
 // Скриншоты — в .work/check-<часть>/ (в git не попадают): посмотреть их глазами.
 const { chromium } = require('playwright');
 const http = require('http');
@@ -71,34 +70,14 @@ const SIZES = [
 ].filter((s) => (SIZE.length ? SIZE.includes(s[0]) : !QUICK || s[0] === 'i12pm' || s[0] === 'miniL'));
 const PHONE = [428, 926];
 
-let browser, browserGl, URL0;
+let browser, URL0;
 
 const allErrs = [];
 // открыть приложение: o = {doc, started, now, reduced, mouse, sw, keys: {ключ: значение}, tag}
-// видеокарта-заглушка «как на телефоне»: программа собирается link мс, первый рисунок каждой программой и в каждом
-// состоянии — ещё first мс, любой кадр — draw мс (ждём его в readPixels). Что и когда нарисовано впервые — в __gl.first
-function slowGl(o) {
-  const busy = (ms) => { const t = performance.now(); while (performance.now() - t < ms); };
-  const seen = new Set(), G = window.__gl = { first: [], frames: 0, clears: 0 };
-  let id = 1, prog = 0, mask = '';
-  const fns = {
-    createShader: () => ({}), createProgram: () => ({ id: id++ }), createBuffer: () => ({}), createVertexArray: () => ({ id: id++ }), getShaderInfoLog: () => '', getProgramInfoLog: () => '',
-    isContextLost: () => false, getExtension: () => null, getError: () => 0, getUniformLocation: (p, k) => ({ k }),
-    getProgramParameter(p) { if (!p.ok) { p.ok = 1; busy(o.link || 0); } return true; },
-    useProgram(p) { prog = p && p.id; }, colorMask(a) { mask = a ? 1 : 0; }, clear() { G.clears++; },
-    draw() { const k = prog + ':' + mask; if (!seen.has(k)) { seen.add(k); G.first.push(performance.now()); busy(o.first || 0); } },
-    drawElements() { fns.draw(); }, drawArrays() { fns.draw(); }, readPixels() { busy(o.draw || 0); },
-  };
-  const gl = new Proxy(fns, { get: (t, k) => (k in t ? t[k] : typeof k === 'string' && /^[A-Z_0-9]+$/.test(k) ? k.length * 7 + k.charCodeAt(0) : () => ({})) });
-  const get = HTMLCanvasElement.prototype.getContext;
-  HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === 'webgl2' ? gl : get.call(this, k, ...a); };
-}
-
 async function open(size, o) {
   o = o || {};
   const [w, h] = size;
-  if (o.gl && !browserGl) browserGl = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const ctx = await (o.gl ? browserGl : browser).newContext({
+  const ctx = await browser.newContext({
     viewport: { width: w, height: h }, deviceScaleFactor: o.dpr || 1, hasTouch: !o.mouse, isMobile: !o.mouse && w < 1200,
     userAgent: o.ua || undefined, colorScheme: o.scheme || 'dark', reducedMotion: o.reduced ? 'reduce' : 'no-preference', timezoneId: TZ, locale: 'ru-RU', acceptDownloads: true,
   });
@@ -107,12 +86,10 @@ async function open(size, o) {
   const page = await ctx.newPage();
   page.setDefaultTimeout(10000);
   page.on('pageerror', (e) => allErrs.push((o.tag || '') + ' ' + String(e)));
-  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_INTERNET_DISCONNECTED|CONTEXT_LOST_WEBGL/.test(m.text())) allErrs.push((o.tag || '') + ' ' + m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(m.text())) allErrs.push((o.tag || '') + ' ' + m.text()); });
   await page.addInitScript((a) => {
     window.__now = a.now;
     if (!a.sw) window.__noSw = true;
-    if (!a.gl && !a.fake) window.__noGl = true; else window.__zefKeep = true;
-    if (a.gl) window.__noFit = true; // рисует процессор — подбор числа точек под телефон тут ни к чему
     if (!a.splash) window.__noSplash = true;
     if (!localStorage.getItem('chk:seeded')) {
       localStorage.setItem('chk:seeded', '1');
@@ -120,8 +97,8 @@ async function open(size, o) {
       if (a.started) localStorage.setItem('bal:started', '1');
       for (const k of Object.keys(a.keys || {})) localStorage.setItem('bal:' + k, JSON.stringify(a.keys[k]));
     }
-  }, { now: o.now === undefined ? NOW : o.now, sw: !!o.sw, gl: !!o.gl, fake: !!o.fake, splash: !!o.splash, doc: o.doc || null, started: o.started !== false && (o.started || !!o.doc), keys: o.keys || null });
-  if (o.fake) { await page.addInitScript(slowGl, o.fake); await page.addInitScript(o.probe || (() => {})); }
+  }, { now: o.now === undefined ? NOW : o.now, sw: !!o.sw, splash: !!o.splash, doc: o.doc || null, started: o.started !== false && (o.started || !!o.doc), keys: o.keys || null });
+  if (o.probe) await page.addInitScript(o.probe);
   await page.goto(o.url || URL0);
   await page.waitForTimeout(250);
   const cdp = o.mouse ? null : await ctx.newCDPSession(page);
@@ -158,7 +135,7 @@ async function open(size, o) {
       for (let i = 1; i <= steps; i++) { await T.touch('touchMove', x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps); await page.waitForTimeout(16); }
       await T.touch('touchEnd');
     },
-    // листнуть день: палец идёт по сцене с Мелли (dir 1 — следующий день, −1 — предыдущий)
+    // листнуть день: палец идёт по сцене с кружком (dir 1 — следующий день, −1 — предыдущий)
     flick: async (dir, steps) => {
       const b = await page.locator('#tswipe .scene').boundingBox(), y = b.y + b.height / 2, x1 = w * (dir > 0 ? 0.78 : 0.28), x2 = w * (dir > 0 ? 0.25 : 0.8);
       await T.swipe(x1, y, x2, y + 4, steps);
@@ -252,7 +229,6 @@ function layoutProbe(opt) {
   const small = W < 375;
   for (const el of root.querySelectorAll('*')) {
     if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
-    if (el.closest('.isl-pet')) continue; // в плашке поле рисунка чуть шире рамки, сама Мелли — целиком
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || off(el)) continue;
     if (!sheet && el.closest('#sheets, .mile')) continue;
@@ -344,12 +320,12 @@ async function viewAll() {
     eq((await T.day(TODAY)).food, 9, nm + ': оценка поставлена');
     await P.evaluate(() => window.scrollTo(0, 0));
     await L(T, '11-today-rated');
-    // самая длинная фраза — в облачке и в плашке сверху
+    // самая длинная фраза — рядом с кружком и в плашке сверху
     await P.evaluate(() => { sayText('Не переживай: чтобы набрать 1 кг, нужно съесть примерно 7700 ккал сверх нормы. Один день так не умеет.', true); });
     await L(T, '12-today-long');
-    const sc = await P.evaluate(() => { const s = document.querySelector('#tswipe .scene'), b = s.querySelector('.say').getBoundingClientRect(), r = s.getBoundingClientRect(); return { h: s.offsetHeight, min: parseFloat(getComputedStyle(s).minHeight), in: b.top >= r.top && b.bottom <= r.bottom + 1 && b.right <= r.right }; });
-    ok(sc.h <= sc.min + 1 && sc.in, nm + ': длинная фраза не растягивает сцену и помещается в ней', JSON.stringify(sc));
-    await P.evaluate(() => { Cheer.island('Если завтра весы покажут больше — это вода: каждый грамм запасённых углеводов держит около 3 г воды.', { mood: 'love' }); });
+    const sc = await P.evaluate(() => { const s = document.querySelector('#tswipe .scene'), b = s.querySelector('.say').getBoundingClientRect(), r = s.getBoundingClientRect(), o = s.querySelector('.orb').getBoundingClientRect(); return { h: s.offsetHeight, clear: b.left >= o.right + 4 && o.top >= r.top + 4 && o.bottom <= r.bottom - 4, min: parseFloat(getComputedStyle(s).minHeight), in: b.top >= r.top && b.bottom <= r.bottom + 1 && b.right <= r.right }; });
+    ok(sc.h <= sc.min + 1 && sc.in && sc.clear, nm + ': длинная фраза не растягивает сцену, помещается в ней и не задевает кружок', JSON.stringify(sc));
+    await P.evaluate(() => { Cheer.island('Если завтра весы покажут больше — это вода: каждый грамм запасённых углеводов держит около 3 г воды.', { act: 'heart' }); });
     await L(T, '13-island');
     await P.evaluate(() => { document.querySelector('#island').click(); });
     await P.evaluate(() => { Cheer.mileShow({ kind: 'log', n: 30 }); });
@@ -416,10 +392,6 @@ async function viewAll() {
     await T.tap('.tab[data-id="set"]');
     await L(T, '40-settings');
     await bottomFree(T, nm + '-settings');
-    await T.tap('[data-a="pet-name"]');
-    await L(T, '41-pet-name');
-    await P.evaluate(() => closeSheet());
-    await P.waitForTimeout(380);
     await T.tap('[data-a="how"]');
     await L(T, '42-how');
     await P.evaluate(() => closeSheet());
@@ -456,7 +428,7 @@ async function viewAll() {
 // ======================================================================================================
 async function scenarios() {
   const PH = await browser.newContext().then(async (c) => { const p = await c.newPage(); await p.goto(URL0); const r = await p.evaluate(() => ({ PHRASES, MILE_TEXT })); await c.close(); return r; });
-  const inSet = (text, kind) => PH.PHRASES[kind].map((t) => t.replace('{name}', 'Мелли')).includes(text);
+  const inSet = (text, kind) => PH.PHRASES[kind].includes(text);
   let T, P, doc, x, a, b, bad;
   const part = (id, title) => { const on = !ONLY.length || ONLY.includes('scenes') || ONLY.includes(id); if (on) console.log(title); return on; };
 
@@ -467,7 +439,7 @@ async function scenarios() {
   ok(await P.isVisible('#tabs') && await P.isVisible('#rate-food'), 'после «Начать» — экран «Сегодня»');
   eq(await T.text('h1.dh'), 'Сегодня', 'заголовок «Сегодня»');
   eq(await T.text('.eyebrow'), 'Воскресенье · 20 декабря', 'над заголовком — день недели и дата');
-  eq(await T.say(), 'Привет! Как проходит день?', 'днём Мелли здоровается');
+  eq(await T.say(), 'Привет! Как проходит день?', 'днём приложение здоровается');
   eq(await P.locator('.fx-empty .chip.sug').count(), 7, 'семь готовых факторов предложены');
   await T.tap('.fx-empty .chip.sug', 0);
   eq(await P.locator('#tswipe .fx .chip[data-a="fx"]').count(), 1, 'готовый фактор добавился касанием');
@@ -573,17 +545,17 @@ async function scenarios() {
   ok(x.food === 9 && x.sport === 6 && x.f[water.id] === 2 && x.note === 'Гуляла час, ужин лёгкий.', 'после перезапуска всё на месте', JSON.stringify(x));
   eq(await P.inputValue('#note'), 'Гуляла час, ужин лёгкий.', 'заметка видна после перезапуска');
   eq(await T.text('#rate-food .rate-v b'), '9', 'оценка видна после перезапуска');
-  eq(await T.say(), 'День отмечен. Спасибо, что зашла!', 'день отмечен — Мелли благодарит');
-  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .zef').dataset.m === 'joy'), 'при высоких оценках Мелли улыбается');
-  // касание Мелли
-  await T.tap('#tswipe .pet');
-  ok(inSet(await T.say(), 'tap'), 'касание Мелли — он отвечает', await T.say());
-  // плашка сверху, когда Мелли не видно
+  eq(await T.say(), 'День отмечен. Спасибо, что зашла!', 'день отмечен — спасибо');
+  eq(await P.evaluate(() => [...document.querySelectorAll('#tswipe .orb .oh')].map((e) => e.dataset.c)), await P.evaluate(() => [Core.colorOf(9), Core.colorOf(6)]), 'кружок дня: половинки цветами оценок');
+  // касание кружка
+  await T.tap('#tswipe .orb-b');
+  ok(inSet(await T.say(), 'tap'), 'касание кружка — тёплое слово', await T.say());
+  // плашка сверху, когда кружка не видно
   await P.evaluate(() => window.scrollTo(0, 500));
   await P.waitForTimeout(300);
   await P.evaluate(() => { Cheer.score('food', todayStr(), 3, false, null, false); });
   await P.waitForTimeout(300);
-  ok(await P.evaluate(() => document.querySelector('#island').classList.contains('on')), 'Мелли не видно — фраза плашкой сверху');
+  ok(await P.evaluate(() => document.querySelector('#island').classList.contains('on')), 'кружка не видно — фраза плашкой сверху');
   await T.close();
   }
 
@@ -603,8 +575,8 @@ async function scenarios() {
   eq(await T.shown(), '2026-12-21', 'два свайпа влево — завтра');
   eq(await T.text('h1.dh'), 'Завтра', 'заголовок «Завтра»');
   ok(!(await P.locator('#tswipe #rate-food').count()) && !(await P.locator('#tswipe #note').count()), 'на будущий день оценки не ставятся');
-  eq(await T.say(), 'Этот день ещё впереди. Я пока посплю.', 'на будущем дне Мелли спит');
-  ok(await P.evaluate(() => document.querySelector('#tswipe .pet .zef').dataset.m === 'sleep'), 'Мелли спит');
+  eq(await T.say(), 'Этот день ещё впереди.', 'на будущем дне — «ещё впереди»');
+  ok(await P.evaluate(() => document.querySelectorAll('#tswipe .orb .oh').length === 2 && !document.querySelector('#tswipe .orb .oh.on')), 'кружок будущего дня пустой');
   await look(T, 'sc-future');
   await T.tap('[data-a="t-today"]'); await P.waitForTimeout(600);
   eq(await T.shown(), TODAY, 'кнопка «Сегодня» возвращает');
@@ -616,7 +588,7 @@ async function scenarios() {
   await T.tap('#week .wd', 2); await P.waitForTimeout(600);
   eq(await T.shown(), '2026-12-09', 'касание дня в неделе открывает его');
   eq(await P.locator('.pg-nb').count(), 0, 'после листаний лишних копий нет');
-  // прошлый день можно править, Мелли при этом молчит (день старше вчерашнего)
+  // прошлый день можно править, приложение при этом молчит (день старше вчерашнего)
   const before = await T.say();
   await T.rate('food', 10);
   eq((await T.day('2026-12-09')).food, 10, 'прошлый день можно оценить');
@@ -675,7 +647,7 @@ async function scenarios() {
   T = await open(PHONE, { doc: demo(0, NOW), started: true, now: at('2026-12-20T04:10:00'), tag: 'утро' }); P = T.page;
   await P.waitForTimeout(900);
   eq(await P.locator('.sheet-wrap').count(), 0, 'после 4 утра не спрашивает');
-  eq(await T.say(), 'Уже поздно. Отметим день — и спать?', 'в 4 утра Мелли зовёт спать');
+  eq(await T.say(), 'Уже поздно. Отметим день — и спать?', 'в 4 утра зовёт спать');
   await T.close();
   T = await open(PHONE, { now: night, tag: 'ночь-знакомство' }); P = T.page;
   await P.waitForTimeout(900);
@@ -785,14 +757,7 @@ async function scenarios() {
   await T.tap('.tab[data-id="set"]');
   ok((await T.text('.ver')) === 'Balance · версия 1', 'в настройках — «версия 1»');
   ok(!/dev|·[0-9a-f]{8}|undefined|null|NaN/.test(await P.evaluate(() => document.body.innerText)), 'технических надписей на экране нет');
-  await T.tap('[data-a="pet-name"]'); await P.waitForTimeout(350);
-  await P.fill('.sheet [data-f="name"]', 'Пушинка');
-  await P.keyboard.press('Enter'); await P.waitForTimeout(400);
-  eq(await T.text('.pet-t b'), 'Пушинка', 'имя Мелли меняется (Enter в поле)');
-  await T.tap('[data-a="pet-name"]'); await P.waitForTimeout(350);
-  await P.fill('.sheet [data-f="name"]', '   ');
-  await T.tap('.sheet [data-a="pet-save"]'); await P.waitForTimeout(400);
-  eq(await T.text('.pet-t b'), 'Мелли', 'пустое имя — снова «Мелли»');
+  ok(/^\d+ (день|дня|дней)$/.test(await T.text('.sum-t b')) && +(await T.text('.sum-t b')).split(' ')[0] === await P.evaluate(() => Core.ratedCount(DOC)) && /^отмечено с \d+ /.test(await T.text('.sum-t small')), 'в настройках — сколько дней отмечено и с какого числа', await T.text('.sum-card'));
   // поздравления выключаются
   await T.tap('.sw'); await P.waitForTimeout(100);
   eq((await T.doc()).set.cheer, 0, 'поздравления выключены');
@@ -895,21 +860,21 @@ async function scenarios() {
   T = await open([1470, 956], { doc: demo(10, NOW), mouse: true, tag: 'часы спешили' }); P = T.page;
   await P.evaluate(() => { const real = Date.now; window.__ahead = (ms) => { Date.now = () => real() + ms; }; window.__ahead(2 * 86400000); });
   await T.rate('food', 3);
-  await P.evaluate(() => { setFactor(todayStr(), 'fStress01', 3); renameGroup('gLife001', 'Дела'); setPetName('Зефирка'); });
+  await P.evaluate(() => { setFactor(todayStr(), 'fStress01', 3); renameGroup('gLife001', 'Дела'); });
   await T.tap('.tab[data-id="set"]');
   const [dl2] = await Promise.all([P.waitForEvent('download', { timeout: 5000 }), T.tap('[data-a="save"]')]);
   await dl2.saveAs(file);
   await P.evaluate(() => window.__ahead(0));
   await T.tap('.tab[data-id="today"]'); await P.waitForTimeout(800);
   await T.rate('food', 9);
-  await P.evaluate(() => { Cheer.closeMile(); setFactor(todayStr(), 'fStress01', 1); renameGroup('gLife001', 'Жизнь'); setPetName('Мелли'); refresh(); });
+  await P.evaluate(() => { Cheer.closeMile(); setFactor(todayStr(), 'fStress01', 1); renameGroup('gLife001', 'Жизнь'); refresh(); });
   await P.waitForTimeout(1300); await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(350);
   await T.tap('.tab[data-id="set"]');
   await P.setInputFiles('#file', file); await P.waitForTimeout(450);
   ok((await P.textContent('.sheet .hint')).includes('менять нечего'), 'прежняя копия: менять нечего');
   await P.evaluate((t) => { importDoc(parseBackup(t)); }, fs.readFileSync(file, 'utf8'));
   doc = await T.doc();
-  eq([doc.days[TODAY].food, doc.days[TODAY].f.fStress01, doc.groups.gLife001.name, doc.pet.name], [9, 1, 'Жизнь', 'Мелли'], 'исправленные оценка, фактор, группа и имя остались');
+  eq([doc.days[TODAY].food, doc.days[TODAY].f.fStress01, doc.groups.gLife001.name], [9, 1, 'Жизнь'], 'исправленные оценка, фактор и группа остались');
   await T.close();
   // запасные копии на устройстве
   T = await open(PHONE, { doc: demo(10, NOW), tag: 'запасные копии' }); P = T.page;
@@ -924,7 +889,6 @@ async function scenarios() {
   await T.rate('food', 3); await P.waitForTimeout(1500);
   ok(!(await P.locator('.mile').count()), 'после низкой оценки «Ура!» не выскакивает');
   ok(inSet(await T.say(), 'foodLo'), 'после низкой оценки — поддержка', await T.say());
-  ok(await P.evaluate(() => ['love', 'care'].includes(document.querySelector('#tswipe .pet .zef').dataset.m)), 'Мелли сочувствует');
   await look(T, 'sc-support', { wait: 100 });
   const lo = await T.say();
   await P.waitForTimeout(800);
@@ -943,7 +907,7 @@ async function scenarios() {
   eq(await P.locator('.mile').count(), 0, 'за ту же серию второй раз не поздравляет');
   // фразы не повторяются подряд
   const seen = [];
-  for (let i = 0; i < 12; i++) { await T.tap('#tswipe .pet'); seen.push(await T.say()); await P.waitForTimeout(40); }
+  for (let i = 0; i < 12; i++) { await T.tap('#tswipe .orb-b'); seen.push(await T.say()); await P.waitForTimeout(40); }
   ok(seen.every((s, i) => i === 0 || s !== seen[i - 1]) && new Set(seen.slice(0, PH.PHRASES.tap.length)).size === Math.min(12, PH.PHRASES.tap.length), 'фразы не повторяются, пока не показаны все');
   await T.close();
   // серия тренировок: день отдыха её не рвёт
@@ -1263,11 +1227,11 @@ function splashProbe() {
   for (const el of [...sp.querySelectorAll('.sp-stage *, .sp-foot *, .sp-hint')]) {
     const r = R(el);
     if (!r.width || !r.height || el.closest('.sp-touch') || el.matches('.sp-touch')) continue;
-    if (el.closest('.sp-ice')) continue; // лёд Мелли — во всю ширину экрана; она сама проверяется ниже
+    if (el.closest('.sp-land, .sp-win, [data-drop], [data-steam], [data-sway]') || el.matches('.sp-glow, .sp-lay')) continue; // картинка обрезана рамкой, снег и облака уходят за край
     if (r.left < -0.5 || r.top < -0.5 || r.right > W + 0.5 || r.bottom > H + 0.5) bad.push('за краем: ' + name(el));
   }
   // 2. текст не мельче 12 px и не обрезан, название и подпись — в одну строку
-  for (const el of [...sp.querySelectorAll('.sp-chip, .sp-wd, .sp-say, .sp-word, .sp-txt, .sp-rh span, .sp-rv i, .sp-rv b, .sp-pl, .sp-title, .sp-sub, .sp-hint')]) {
+  for (const el of [...sp.querySelectorAll('.sp-chip, .sp-wd, .sp-word, .sp-txt, .sp-rh span, .sp-rv i, .sp-rv b, .sp-pl, .sp-title, .sp-sub, .sp-hint')]) {
     const cs = getComputedStyle(el), fs = parseFloat(cs.fontSize);
     if (fs < 12) bad.push('мелко (' + fs.toFixed(1) + '): ' + name(el));
     if (el.scrollWidth > el.clientWidth + 1) bad.push('текст обрезан: ' + name(el));
@@ -1292,16 +1256,10 @@ function splashProbe() {
   if (hint.bottom > H - 8) bad.push('«Коснитесь» прижато к краю');
   if (ttl.width > W - 24) bad.push('название шире экрана');
   // 5. предметы сцены не наезжают друг на друга
-  const body = (el) => { // у Мелли — она сама без полей рамки (руки в стороны, конёк касается карточки)
-    const r = R(el);
-    if (!el.matches('.sp-mel')) return r;
-    const m = { left: r.left + r.width * 0.2, right: r.right - r.width * 0.2, top: r.top + r.height * 0.02, bottom: r.bottom - r.height * 0.14 };
-    if (m.left < 0 || m.right > W || m.top < 0 || m.bottom > H) bad.push('Мелли за краем');
-    return m;
-  };
-  const things = [...stage.querySelectorAll('.sp-chip, .sp-day, .sp-mel, .sp-say, .sp-card, .sp-wd, .sp-gem, .sp-stage > .sp-moon, .sp-win, .sp-sill, .sp-note, .sp-word, .sp-lamp')].filter((el) => parseFloat(getComputedStyle(el).opacity) > 0.05);
+  const things = [...stage.querySelectorAll('.sp-chip, .sp-day, .sp-card, .sp-wd, .sp-gem, .sp-stage > .sp-moon, .sp-win, .sp-sill, .sp-note, .sp-land, .sp-word')].filter((el) => parseFloat(getComputedStyle(el).opacity) > 0.05);
   for (let i = 0; i < things.length; i++) for (let j = i + 1; j < things.length; j++) {
-    const a = body(things[i]), b = body(things[j]);
+    if (things[i].matches('.sp-land') && things[j].matches('.sp-day') || things[i].matches('.sp-gem') && things[j].matches('.sp-gem')) continue; // кружок стоит на картинке; между лучами звезды — звёздочки поменьше
+    const a = R(things[i]), b = R(things[j]);
     const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
     if (ox > 1 && oy > 1) bad.push('наезжают: ' + name(things[i]) + ' и ' + name(things[j]));
   }
@@ -1314,8 +1272,8 @@ function splashProbe() {
     if (R(stage.querySelector('.sp-rv')).left < R(stage.querySelector('.sp-rh')).right + 6) bad.push('оценка наезжает на заголовок');
   }
   // 6. стрелки: сплошные, не перечёркивают подписи и не пересекаются; кончаются у кружка дня
-  const boxes = [...stage.querySelectorAll('.sp-chip, .sp-say, .sp-wd, .sp-gem, .sp-moon')].map(R);
-  const lines = [...stage.querySelectorAll('.sp-arr path[data-w]')];
+  const boxes = [...stage.querySelectorAll('.sp-chip, .sp-word, .sp-wd, .sp-gem, .sp-moon')].map(R);
+  const lines = [...stage.querySelectorAll('.sp-arr:not(.thin) path[data-w]')];
   const pts = lines.map((p) => {
     const L = p.getTotalLength(), m = p.getScreenCTM(), out = [];
     for (let i = 0; i <= 24; i++) { const q = p.getPointAtLength(L * i / 24); out.push({ x: q.x * m.a + m.e, y: q.y * m.d + m.f, k: i / 24 }); }
@@ -1333,7 +1291,7 @@ function splashProbe() {
   });
   return { bad: [...new Set(bad)].slice(0, 10), u, scene: +sp.dataset.scene, land };
 }
-const SCENES = ['Две половинки', 'Шкала', 'Неделя', 'День отдыха', 'Что влияло', 'Один день не решает', 'Каток', 'Заметка', 'Месяц', 'Какао вечером', 'Дышим вместе', 'Круглый год'];
+const SCENES = ['Две половинки', 'Шкала', 'Неделя', 'День отдыха', 'Что влияло', 'Один день не решает', 'Созвездие', 'Заметка', 'Месяц', 'Какао вечером', 'Дышим вместе', 'Круглый год'];
 async function splashView() {
   console.log('Заставка на всех экранах:');
   // --- последний кадр каждой сцены на каждом экране ---
@@ -1369,7 +1327,7 @@ async function splash() {
   for (let n = 1; n <= SCENES.length; n++) {
     const T = await open([393, 852], { doc: demo(10, NOW), splash: true, url: URL0 + '?scene=' + n, tag: 'заставка шаги' }), P = T.page;
     const seen = [];
-    for (const ms of [250, 1500, 2700, 3900, 5100, 6600]) {
+    for (const ms of [250, 1500, 2700, 3900, 5100, 7600]) {
       await P.evaluate((ms) => window.__splash.seek(ms), ms);
       await P.waitForTimeout(60);
       seen.push(await P.evaluate(() => [...document.querySelectorAll('.sp-stage [data-p], .sp-stage [data-f], .sp-stage [data-rise], .sp-stage [data-say], .sp-stage [data-cur], .sp-stage [data-w]')]
@@ -1382,7 +1340,7 @@ async function splash() {
       const sp = document.querySelector('#splash'), props = new Set();
       for (const a of sp.getAnimations({ subtree: true })) if (a.effect && a.effect.getKeyframes) for (const k of a.effect.getKeyframes()) for (const p of Object.keys(k)) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(p)) props.add(p);
       window.__splash.seek(100);
-      const dots = [...sp.querySelectorAll('.sp-arr path, .sp-wire path')].filter((p) => parseFloat(getComputedStyle(p).opacity) > 0).length; // до своей секунды стрелки не видно совсем
+      const dots = [...sp.querySelectorAll('.sp-arr path, .sp-road path')].filter((p) => parseFloat(getComputedStyle(p).opacity) > 0).length; // до своей секунды стрелки не видно совсем
       return { props: [...props].sort(), dots };
     });
     ok(st.props.every((p) => ['opacity', 'transform', 'strokeDashoffset'].includes(p)), 'сцена ' + n + ': анимируются только transform и opacity (у стрелок — штрих)', st.props.join(', '));
@@ -1441,14 +1399,14 @@ async function splash() {
   await T.close();
 
   // --- «уменьшение движения»: сразу последний кадр ---
-  for (const n of [3, 4]) {
+  for (const n of [3, 4]) { // 3 — ещё и касания
     T = await open([393, 852], { doc: demo(10, NOW), splash: true, reduced: true, url: URL0 + '?scene=' + n, tag: 'заставка без движения' }); P = T.page;
     const r = await P.evaluate(splashProbe);
     const rm = await P.evaluate(() => {
       const sp = document.querySelector('#splash');
-      return { still: sp.classList.contains('still'), run: sp.getAnimations({ subtree: true }).length, pic: !!sp.querySelector('.sp-ice.fb .zef-i'), mood: sp.querySelector('.zef').dataset.m, hint: getComputedStyle(sp.querySelector('.sp-hint')).opacity, bar: getComputedStyle(sp.querySelector('.sp-bar i')).transform };
+      return { still: sp.classList.contains('still'), run: sp.getAnimations({ subtree: true }).length, days: sp.querySelectorAll('.sp-day').length, hint: getComputedStyle(sp.querySelector('.sp-hint')).opacity, bar: getComputedStyle(sp.querySelector('.sp-bar i')).transform };
     });
-    ok(rm.still && rm.run === 0 && !r.bad.filter((b) => !/Коснитесь/.test(b)).length && rm.pic && rm.mood === (n === 3 ? 'joy' : 'sleep') && rm.hint === '0',
+    ok(rm.still && rm.run === 0 && !r.bad.filter((b) => !/Коснитесь/.test(b)).length && rm.days === (n === 3 ? 7 : 1) && rm.hint === '0',
       '«уменьшение движения», сцена ' + n + ': сразу последний кадр, без анимаций', JSON.stringify(rm) + ' ' + r.bad.join('; '));
     await T.shot('splash-reduced-' + n);
     if (n === 3) {
@@ -1461,7 +1419,7 @@ async function splash() {
     await T.close();
   }
 
-  for (const n of [7, 8, 9, 10, 11, 12]) {
+  for (const n of [1, 2, 5, 6, 7, 8, 9, 10, 11, 12]) {
     T = await open([393, 852], { doc: demo(10, NOW), splash: true, reduced: true, url: URL0 + '?scene=' + n, tag: 'заставка без движения ' + n }); P = T.page;
     const r = await P.evaluate(splashProbe), run = await P.evaluate(() => document.querySelector('#splash').getAnimations({ subtree: true }).length);
     ok(!run && !r.bad.filter((b) => !/Коснитесь/.test(b)).length, '«уменьшение движения», сцена ' + n + ': сразу последний кадр', run + ' ' + r.bad.join('; '));
@@ -1767,328 +1725,236 @@ async function cloud() {
 }
 
 // ======================================================================================================
-// Мелли в 3D: WebGL настоящий (SwiftShader) — живая везде, где должна, все движения, палец, окна, заставка, запасная картинка.
-async function zef() {
-  console.log('Мелли в 3D:');
-  const S = (P) => P.evaluate(() => Object.assign(Zef.stats(), { live: Zef.live, act: Zef.act, mood: Zef.moodName }));
-  const live = (P) => P.waitForFunction(() => Zef.live, null, { timeout: 8000 }).then(() => true, () => false);
-  const home = (P, sel) => P.evaluate((s) => { const c = document.querySelector('.zef-cv'); return !!c && !!c.closest(s) && getComputedStyle(c.closest('[data-zefbox]').querySelector('.zef-i')).opacity === '0'; }, sel);
-  const free = (P) => P.waitForFunction(() => !Zef.act, null, { timeout: 9000 }).catch(() => {});
+// Кружок дня: наполняется цветом оценки, пружинит, замирает; окно серии; движения — в пределах сцены и без рывков.
+async function orb() {
+  console.log('Кружок дня:');
+  const halves = (P, box) => P.evaluate((b) => [...document.querySelectorAll((b || '#tswipe') + ' .orb .oh')].map((e) => ({ c: e.dataset.c, on: e.classList.contains('on'), n: e.querySelectorAll('b').length, top: (e.querySelector('b:last-of-type') || { style: { getPropertyValue: () => '' } }).style.getPropertyValue('--c'), rest: [...e.querySelectorAll('b')].every((x) => ['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(x).transform)) })), box || '');
+  const col = (P, v) => P.evaluate((v) => (v === 'rest' ? Core.REST : Core.colorOf(v)), v);
 
-  // приветствие: приезжает и машет; касание — ещё
-  let T = await open(PHONE, { started: false, gl: true, dpr: 2, tag: '3D приветствие' }), P = T.page;
-  ok(await live(P), 'приветствие: Мелли живая', await P.evaluate(() => String(Zef.err)));
-  ok(await home(P, '.intro'), 'она на приветствии, картинка под ней убрана');
-  ok(['enter', 'wave'].includes((await S(P)).act), 'приезжает и машет', (await S(P)).act);
-  await P.waitForTimeout(2300);
-  await look(T, 'zef-intro', { wait: 0 });
-  await P.waitForTimeout(2500); await free(P);
-  await P.tap('.intro-pet'); await P.waitForTimeout(120);
-  ok(['boop', 'tickle', 'scarf', 'pat'].includes((await S(P)).act), 'касание — отвечает на него', (await S(P)).act);
-  await T.tap('[data-a="start"]');
-  ok(await live(P) && await home(P, '#tswipe .scene'), '«Начать» — она уже на льду «Сегодня»');
+  let T = await open(PHONE, { doc: demo(1, NOW, { bare: true }), keys: { miles: ['first:1:'] }, tag: 'кружок' }), P = T.page;
+  let h = await halves(P);
+  ok(h.length === 2 && h.every((x) => !x.on && !x.n) && await P.evaluate(() => [...document.querySelectorAll('#tswipe .orb .oh .ic')].every((i) => i.getBoundingClientRect().width > 20)), 'оценок нет — половинки пустые, с бледными значками', JSON.stringify(h));
+  await T.shot('orb-empty');
+  // капля летит от плашки к половинке, потом половинка наполняется
+  await T.rate('food', 9);
+  const fly = await P.evaluate(() => { const d = document.querySelector('#sparks .dropf b'); return d ? d.style.background : ''; });
+  ok(fly, 'от плашки к кружку летит капля цвета оценки', fly);
+  await P.waitForTimeout(420); await T.shot('orb-fill');
+  await P.waitForTimeout(1300);
+  h = await halves(P);
+  ok(h[0].c === await col(P, 9) && h[0].top === h[0].c && h[0].on && h[0].n === 1 && h[0].rest && !h[1].on, 'питание 9 — левая половинка цвета девятки, правая пустая', JSON.stringify(h));
+  ok((await P.getAttribute('#tswipe .orb-b', 'aria-label')) === 'Кружок дня: питание — 9, спорт — нет оценки', 'подпись кружка для чтения с экрана', await P.getAttribute('#tswipe .orb-b', 'aria-label'));
+  await T.tap('[data-a="rest"]'); await P.waitForTimeout(1700);
+  h = await halves(P);
+  ok(h[1].c === await col(P, 'rest') && h[1].top === h[1].c && h[1].n === 1, 'день отдыха — правая сиреневая', JSON.stringify(h));
+  await T.tap('[data-a="rest"]'); await P.waitForTimeout(700);
+  h = await halves(P);
+  ok(!h[1].on && !h[1].n && !h[1].c, 'отдых сняли — половинка снова пустая', JSON.stringify(h));
+  // передумывала быстро: в конце — последняя оценка, лишних слоёв нет
+  await P.evaluate(async () => { const m = document.querySelector('#rate-sport .meter'); for (const v of [3, 8, 5, 0, 7]) { applyScore('sport', todayStr(), v, m); await new Promise((r) => setTimeout(r, 130)); } });
+  await P.waitForTimeout(1900);
+  h = await halves(P);
+  ok(h[1].c === await col(P, 7) && h[1].n === 1 && h[1].rest, 'несколько оценок подряд — в конце последняя, лишнего не осталось', JSON.stringify(h));
+  await P.waitForTimeout(1600);
+  ok(await P.evaluate(() => !document.querySelector('#sparks').children.length), 'капли и искры за собой убрали');
+  await T.shot('orb-full');
+  // листание: кружок другого дня — его цвета, ничего не наезжает
+  await T.flick(-1); await P.waitForTimeout(700);
+  eq((await halves(P)).map((x) => x.c), await P.evaluate(() => { const x = Core.halves(Core.dayOf(DOC, shownDay())); return [x.l, x.r]; }), 'вчера — кружок с вчерашними оценками');
+  await T.flick(1); await P.waitForTimeout(700); await T.flick(1); await P.waitForTimeout(700);
+  const was = await T.say();
+  await T.tap('#tswipe .orb-b'); await P.waitForTimeout(200);
+  ok(await T.say() === was && (await halves(P)).every((x) => !x.on), 'завтра: кружок пустой, касание ничего не меняет', await T.say());
+  await T.shot('orb-future');
   await T.close();
 
-  // «Сегодня»: реакция на каждую оценку своя, палец проминает, окна и поздравления
-  T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, dpr: 2, keys: { miles: [] }, tag: '3D сегодня' }); P = T.page;
-  ok(await live(P) && await home(P, '#tswipe .scene'), '«Сегодня»: Мелли живая');
-  await free(P);
-  const got = {};
-  for (const v of [10, 9, 5, 3, 1]) {
-    await P.evaluate((v) => { Zef.play('look'); applyScore('food', todayStr(), v, null); }, v);
-    await P.waitForTimeout(60);
-    got[v] = (await S(P)).act;
-    await P.evaluate(() => Cheer.closeMile());
-  }
-  await P.evaluate(() => { Zef.play('axel'); }); await P.waitForTimeout(1300); // прервали прыжок — плавно, без рывка
-  const jump = await P.evaluate(async () => { let was = Zef.stats(), m = 0; Zef.play('nod'); for (let i = 0; i < 14; i++) { await new Promise((r) => requestAnimationFrame(r)); const s = Zef.stats(); if (s.T > was.T) m = Math.max(m, Math.abs(s.y - was.y) / Math.max(0.016, s.T - was.T)); was = s; } return m; });
-  ok(jump < 6, 'новое движение посреди прыжка — без рывка', String(jump));
-  ok(new Set(Object.values(got)).size === 5 && ['axel', 'leap'].includes(got[10]) && ['hug', 'bighug'].includes(got[1]), 'на разные оценки — разные движения: ' + JSON.stringify(got));
-  await P.waitForTimeout(1500); await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(500); await free(P);
-  const pb = await P.locator('#tswipe .pet').boundingBox();
-  await T.touch('touchStart', pb.x + pb.width / 2, pb.y + pb.height * 0.45); await P.waitForTimeout(220);
-  const dent = (await S(P)).dent;
-  await T.shot('zef-press');
-  await T.touch('touchEnd'); await P.waitForTimeout(1300);
-  ok(dent > 0.08 && Math.abs((await S(P)).dent) < 0.03, 'под пальцем проминается, отпустили — расправляется', dent + ' → ' + (await S(P)).dent);
-  await free(P);
-  // частота: пока на неё смотрят — полная, потом вдвое реже
-  await P.evaluate(() => { Zef.wake(); Zef.temper({ calm: true }); }); await P.waitForTimeout(1600);
-  let slow = 0; for (let i = 0; i < 8; i++) { if ((await S(P)).calm) slow++; await P.waitForTimeout(120); }
-  ok(!slow, 'после касания — полная частота, даже когда стоит спокойно', String(slow));
-  await P.evaluate(() => { window.__seen = 300; });
-  ok(await P.waitForFunction(() => Zef.stats().calm, null, { timeout: 12000 }).then(() => true, () => false), 'давно не трогали и стоит спокойно — вдвое реже');
-  await P.evaluate(() => { delete window.__seen; Zef.wake(); }); await P.waitForTimeout(100);
-  ok(!(await S(P)).calm, 'тронули — снова полная');
-  // окно поверх — не рисуется; закрыли — ожила
-  await P.evaluate(() => ACT.how()); await P.waitForTimeout(700);
-  ok(!(await S(P)).raf, 'под открытым окном кадры не считаются');
-  await P.evaluate(() => closeSheet()); await P.waitForTimeout(600);
-  ok((await S(P)).raf, 'окно закрыли — снова движется');
-  await P.evaluate(() => { TOUCHED = Date.now() - 200000; }); await P.waitForTimeout(400);
-  ok(!(await S(P)).raf, 'экран две минуты не трогали — замерла, батарея не тратится');
-  await T.tap('h1.dh'); await P.waitForTimeout(150);
-  ok((await S(P)).raf, 'тронули — ожила');
-  // окно серии: переезжает туда и возвращается
-  await P.evaluate(() => Cheer.mileShow({ kind: 'log', n: 30 }));
-  await P.waitForFunction(() => Zef.act === 'axel', null, { timeout: 3000 }).catch(() => {}); // здесь 3D рисует процессор: ждём сам прыжок, а не полсекунды
-  ok(await live(P) && await home(P, '.mile-card') && (await S(P)).act === 'axel', 'окно серии: Мелли там и прыгает', (await S(P)).act);
-  await P.waitForTimeout(700); await T.shot('zef-mile');
-  await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(700);
-  ok(await live(P) && await home(P, '#tswipe .scene'), 'окно закрылось — она снова на «Сегодня»');
-  // день листают: остаётся живой, на будущем дне спит
-  await T.flick(1); await P.waitForTimeout(900);
-  ok(await live(P) && (await S(P)).mood === 'sleep' && await home(P, '#tswipe .scene'), 'завтра: спит, живая');
-  await T.shot('zef-sleep');
-  await T.flick(-1); await P.waitForTimeout(900);
-  ok(await live(P) && (await S(P)).mood !== 'sleep', 'вернулись — проснулась');
-  // настройки, окно имени
-  await T.tap('.tab[data-id="set"]'); await P.waitForTimeout(400);
-  ok(await live(P) && await home(P, '.pet-card'), 'в настройках — живая');
-  await T.tap('[data-a="pet-name"]'); await P.waitForTimeout(800);
-  ok(await live(P) && await home(P, '.sheet'), 'в окне имени — живая');
-  await P.evaluate(() => closeSheet()); await P.waitForTimeout(700);
-  ok(await live(P) && await home(P, '.pet-card'), 'и обратно в карточку');
-  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
-  ok(!(await S(P)).raf && !(await S(P)).live, 'в календаре её нет — ничего не считается');
-  // видеокарта забрала память (так бывает на телефоне): картинка, потом снова живая
-  await T.tap('.tab[data-id="today"]'); await live(P);
-  await P.evaluate(() => { window.__lose = document.querySelector('.zef-cv').getContext('webgl2').getExtension('WEBGL_lose_context'); window.__lose.loseContext(); });
-  await P.waitForTimeout(300);
-  ok(!(await S(P)).live && await P.evaluate(() => getComputedStyle(document.querySelector('#tswipe .zef-i')).opacity === '1'), 'видеопамять отобрали — на экране картинка');
-  await P.evaluate(() => window.__lose.restoreContext());
-  ok(await live(P) && await home(P, '#tswipe .scene'), 'вернули — снова живая');
-  await T.close();
-
-  // первый кадр живой совпадает с картинкой
-  T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, dpr: 2, tag: '3D место' }); P = T.page;
-  await live(P);
-  const both = await P.evaluate(async () => { // живая и картинка — одна и та же поза на том же месте
-    const el = document.querySelector('#tswipe .pet .zef'), im = el.querySelector('.zef-i');
-    Zef.run(); Zef.mount(el, { mood: 'idle', idle: false }); Zef.seek(0.02);
-    const cv = document.querySelector('.zef-cv'), A = cv.getBoundingClientRect(), B = im.getBoundingClientRect(), k = cv.width / A.width;
-    const g = (draw) => { const c = document.createElement('canvas'); c.width = 159; c.height = 180; const x = c.getContext('2d'); x.fillStyle = '#251d40'; x.fillRect(0, 0, 159, 180); draw(x); return x.getImageData(0, 0, 159, 160).data; };
-    const a = g((x) => x.drawImage(cv, (B.left - A.left) * k, (B.top - A.top) * k, B.width * k, B.height * k, 0, 0, 159, 180)), b = g((x) => x.drawImage(im, 0, 0, 159, 180));
-    let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
-    return s / a.length;
-  });
-  ok(both < 6, 'живая Мелли встаёт точно на место картинки', both.toFixed(2) + ' из 255');
-  await T.close();
-
-  // заставка: сцены с Мелли; после неё — «Сегодня», машет
-  for (const n of [2, 3, 4, 6, 7, 8, 10, 11, 12]) {
-    T = await open([393, 852], { doc: demo(10, NOW), splash: true, gl: true, dpr: 2, url: URL0 + '?scene=' + n, tag: '3D заставка ' + n }); P = T.page;
-    ok(await live(P) && await home(P, '#splash'), 'заставка, сцена ' + n + ': Мелли живая');
-    await P.evaluate(() => window.__splash.seek(9900)); await P.waitForTimeout(150);
-    const inside = await P.evaluate(() => { // ничего не обрезано краем экрана
-      const cv = document.querySelector('.zef-cv'), gl = cv.getContext('webgl2'), px = new Uint8Array(4 * cv.height);
-      let bad = 0;
-      for (const x of [0, cv.width - 1]) { gl.readPixels(x, 0, 1, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, px); for (let i = 3; i < px.length; i += 4) if (px[i] > 90) { bad++; break; } }
-      return bad;
-    });
-    ok(!inside, 'сцена ' + n + ': в конце она вся на экране');
-    await T.shot('zef-splash-' + n);
-    await P.evaluate(() => { Zef.run(); window.__splash.finish(); }); await P.waitForTimeout(1000);
-    ok(await live(P) && await home(P, '#tswipe .scene'), 'сцена ' + n + ': заставка ушла — Мелли на «Сегодня»');
-    ok((await S(P)).act === 'wave', 'и машет', (await S(P)).act);
-    await T.close();
-  }
-  T = await open([393, 852], { doc: demo(10, NOW), splash: true, gl: true, url: URL0 + '?scene=1', tag: '3D заставка без неё' }); P = T.page;
-  await P.waitForTimeout(700);
-  ok(!(await S(P)).raf, 'сцена без Мелли: под заставкой ничего не считается');
-  await P.evaluate(() => window.__splash.finish()); await P.waitForTimeout(500);
-  ok(await live(P) && ['enter', 'wave'].includes((await S(P)).act), 'заставка ушла — Мелли приезжает', (await S(P)).act);
-  await T.close();
-
-  // «уменьшение движения» и устройство без 3D: картинка, без ошибок
-  for (const [o, what] of [[{ reduced: true, gl: true }, '«уменьшение движения»'], [{}, 'устройство без 3D']]) {
-    T = await open(PHONE, Object.assign({ doc: demo(3, NOW, { bare: true }), tag: '3D нет: ' + what }, o)); P = T.page;
-    await T.rate('food', 9); await P.waitForTimeout(1300);
-    await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(300);
-    await T.tap('#tswipe .pet');
-    ok(!(await S(P)).live && await P.locator('.zef-cv').count() === 0 && await P.evaluate(() => { const i = document.querySelector('#tswipe .zef-i'); return i.naturalWidth > 100 && getComputedStyle(i).opacity === '1'; }), what + ': вместо живой — картинка');
-    await T.close();
-  }
-}
-
-// ---------- все движения: ничего не обрезано краем поля, фигура не ломается, в конце стоит на своём месте ----------
-async function moves() {
-  console.log('Движения Мелли:');
-  const one = async (part) => {
-    const T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, tag: 'движения ' + part }), P = T.page;
-    await P.waitForFunction(() => Zef.live, null, { timeout: 8000 });
-    const r = await P.evaluate(async (part) => {
-      const cv = document.querySelector('.zef-cv'), gl = cv.getContext('webgl2'), bad = [], el = document.querySelector('#tswipe .pet .zef');
-      const top = new Uint8Array(cv.width * 4 * 2), side = new Uint8Array(cv.height * 4 * 2);
-      const solid = (px) => { let n = 0; for (let i = 3; i < px.length; i += 4) if (px[i] > 200) n++; return n; }; // искры и сердечки у края не в счёт
-      const list = Zef.acts.filter((k, i) => k !== 'ride' && i % 2 === part); // ride — только для заставки: едет вдоль шкалы
-      for (const k of list) {
-        Zef.run(); Zef.mount(el, { mood: 'idle', idle: false });
-        Zef.seek(0.05); Zef.play(k);
-        let cut = 0, left = 0, bang = 0, fast = 0, sunk = 0, deep = 0, fly = 0, zoom = 0, t = 0.05, was = Zef.stats();
-        while (Zef.act && t < 12) {
-          t += 0.1; Zef.seek(t);
-          gl.readPixels(0, cv.height - 2, cv.width, 2, gl.RGBA, gl.UNSIGNED_BYTE, top); if (solid(top) > 10) cut++;
-          gl.readPixels(0, 0, 2, cv.height, gl.RGBA, gl.UNSIGNED_BYTE, side); if (solid(side) > 10) left++;
-          const s = Zef.stats(); if (![s.x, s.y, s.ry, s.sq, s.bx].every(Number.isFinite)) bang++;
-          if (k !== 'enter' && Math.abs(s.x - was.x) > 0.45) fast++;
-          if (Math.abs(s.zoom - was.zoom) > 0.09) zoom++; // камера отъезжает и возвращается плавно, а не скачком
-          if (s.ice < -0.012) sunk++; if (s.deep > 0.02) deep++; if (s.ice > 0.03 && s.y < 0.01) fly++; // коньки не тонут и не висят, варежки не в теле
-          was = s;
+  // движения: в пределах сцены, не задевают фразу, только transform; прервали — без рывка, в конце — на месте
+  for (const [nm, sz] of [['телефон', PHONE], ['320', [320, 568]], ['iPad', [744, 1133]], ['iPad лёжа', [1133, 744]]]) {
+    T = await open(sz, { doc: demo(10, NOW), tag: 'движения ' + nm }); P = T.page;
+    const m = await P.evaluate(async () => {
+      const o = document.querySelector('#tswipe .orb'), sc = o.closest('.scene').getBoundingClientRect(), bad = [], props = new Set();
+      sayText('Не переживай: чтобы набрать 1 кг, нужно съесть примерно 7700 ккал сверх нормы. Один день так не умеет.');
+      await new Promise((r) => setTimeout(r, 300));
+      const say = document.querySelector('#tswipe #say').getBoundingClientRect();
+      const mat = () => { const x = getComputedStyle(o).transform; return x === 'none' ? [1, 0, 0, 1, 0, 0] : x.slice(7, -1).split(',').map(Number); };
+      for (const k of Orb.kinds) {
+        Orb.react(o, k);
+        const a = o.getAnimations().find((x) => !x.transitionProperty), T = a.effect.getTiming().duration;
+        for (const f of a.effect.getKeyframes()) for (const p of Object.keys(f)) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(p)) props.add(p);
+        a.pause();
+        let prev = null, step = 0;
+        for (let t = 0; t <= T; t += T / 60) {
+          a.currentTime = t;
+          for (const e of o.querySelectorAll('.oh')) { const r = e.getBoundingClientRect(); if (r.top < sc.top + 2 || r.bottom > sc.bottom - 2 || r.left < sc.left + 2) bad.push(k + ': за краем сцены'); if (r.right > say.left - 1) bad.push(k + ': задевает фразу'); }
+          const x = mat(); if (prev) step = Math.max(step, Math.hypot(x[4] - prev[4], x[5] - prev[5]) / (T / 60) * 16.7); prev = x;
         }
-        Zef.seek(t + 0.8);
-        const s = Zef.stats();
-        if (cut) bad.push(k + ': голова за краем'); if (bang) bad.push(k + ': числа сломались'); if (fast) bad.push(k + ': рывок вбок'); if (zoom) bad.push(k + ': камера дёргается');
-        if (sunk) bad.push(k + ': конёк подо льдом'); if (deep) bad.push(k + ': варежка в теле'); if (fly) bad.push(k + ': висит надо льдом');
-        if (left > 1 && !['enter', 'lap'].includes(k)) bad.push(k + ': слева обрезано краем (' + left + ')'); // один кадр краешком варежки — не считается
-        if (Math.abs(s.x) > 0.02 || Math.abs(s.y) > 0.02) bad.push(k + ': не вернулась на место (' + s.x.toFixed(2) + ', ' + s.y.toFixed(2) + ')');
-        if (Math.abs(Math.sin(s.ry / 2)) > 0.03) bad.push(k + ': осталась повёрнутой');
-        if (t >= 12) bad.push(k + ': не кончается');
-        await new Promise((r) => setTimeout(r));
+        if (step > 4.5) bad.push(k + ': рывок ' + step.toFixed(1));
+        a.currentTime = T * 0.4;
+        const was = mat(); a.play(); Orb.react(o, 'soft');
+        const now = mat();
+        if (was.some((v, i) => Math.abs(v - now[i]) > (i > 3 ? 1.5 : 0.03))) bad.push(k + ': прервали — скачок ' + was + ' → ' + now);
+        o.getAnimations().forEach((x) => { try { x.finish(); } catch (e) { /* уже */ } });
+        await new Promise((r) => setTimeout(r, 30));
+        if (mat().some((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i]) > 0.001)) bad.push(k + ': в конце не на месте');
       }
-      Zef.run();
-      const known = [...Object.values(React.topics).flatMap((x) => x[0]), ...Object.values(React.days).flat(), ...Object.values(React.zones).map((x) => x[0])].filter((k) => !Zef.acts.includes(k));
-      return { n: list.length, bad, known, lost: Topics.keys.filter((k) => !React.topics[k]) };
-    }, part);
+      return { bad: [...new Set(bad)], props: [...props] };
+    });
+    ok(!m.bad.length && m.props.every((x) => x === 'transform'), nm + ': движения кружка — в пределах сцены, фразу не задевают, без рывков', JSON.stringify(m));
     await T.close();
-    return r;
-  };
-  const all = await Promise.all([0, 1].map(one)), n = all.reduce((a, x) => a + x.n, 0), bad = all.flatMap((x) => x.bad);
-  ok(n >= 60 && !bad.length, 'все движения (' + n + '): целиком в поле, без рывков, камера плавная, коньки на льду, варежки не в теле, в конце — на своём месте', bad.join('; '));
-  ok(!all[0].known.length && !all[0].lost.length, 'у каждой темы заметки, касания и дня есть настоящее движение', JSON.stringify([all[0].known, all[0].lost]));
+  }
+
+  // замирает: окно открыто, экран две минуты не трогали; тронули — ожил
+  T = await open(PHONE, { doc: demo(10, NOW), tag: 'покой' }); P = T.page;
+  const alive = () => P.evaluate(() => { const L = [...document.querySelectorAll('#tswipe .star, #tswipe .cl, #tswipe .orb-b')].filter((e) => getComputedStyle(e).display !== 'none' && getComputedStyle(e).animationName !== 'none'); return [L.length, L.filter((e) => getComputedStyle(e).animationPlayState === 'running').length]; });
+  let l = await alive();
+  ok(l[0] >= 3 && l[1] === l[0], 'обычно кружок и небо тихо движутся', String(l));
+  await P.evaluate(() => ACT.how()); await P.waitForTimeout(450);
+  l = await alive(); ok(l[1] === 0, 'под открытым окном всё замерло', String(l));
+  await P.evaluate(() => closeSheet()); await P.waitForTimeout(450);
+  l = await alive(); ok(l[1] === l[0], 'окно закрыли — снова движется', String(l));
+  await P.evaluate(() => { TOUCHED = Date.now() - 200000; });
+  await P.waitForFunction(() => document.body.classList.contains('zz'), null, { timeout: 12000 }).catch(() => {});
+  l = await alive(); ok(l[1] === 0, 'экран две минуты не трогали — замерло', String(l));
+  await T.tap('h1.dh'); l = await alive(); ok(l[1] === l[0], 'тронули — ожило', String(l));
+  await T.close();
+
+  // окно серии: дни серии — настоящие и по порядку
+  T = await open(PHONE, { doc: demo(40, NOW, { solid: true }), tag: 'окно серии' }); P = T.page;
+  for (const [n, want] of [[3, 3], [7, 7], [14, 14], [30, 28]]) {
+    await P.evaluate((n) => Cheer.mileShow({ kind: 'log', n }, todayStr()), n); await P.waitForTimeout(2300);
+    const r = await P.evaluate(() => { const D = [...document.querySelectorAll('.mile-days .disc')], card = document.querySelector('.mile-card').getBoundingClientRect(); return { n: D.length, in: D.every((d) => { const x = d.getBoundingClientRect(); return x.left >= card.left + 8 && x.right <= card.right - 8 && Math.abs(x.width - x.height) < 1.5 && getComputedStyle(d).opacity === '1'; }), ok: D.every((d, i) => { const h = Core.halves(DOC.days[Core.addDays(todayStr(), i - D.length + 1)]), t = document.createElement('i'); return [...d.children].every((x, k) => { t.style.background = k ? h.r : h.l; return x.style.background === t.style.background; }); }) }; });
+    ok(r.n === want && r.in && r.ok, 'серия ' + n + ': в окне ' + want + ' кружков — это её дни', JSON.stringify(r));
+    await T.shot('orb-mile-' + n);
+    await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(400);
+  }
+  await T.close();
+
+  // приветствие и первая отметка
+  T = await open(PHONE, { started: false, tag: 'приветствие' }); P = T.page;
+  h = await halves(P, '.intro');
+  ok(h.length === 2 && h.every((x) => x.on) && await T.text('.intro h1') === 'Привет! Это Balance', 'приветствие: мятная и сиреневая половинки', JSON.stringify(h));
+  await T.tap('.intro-orb'); await P.waitForTimeout(1000); await T.shot('orb-intro');
+  await T.tap('[data-a="start"]'); await P.waitForTimeout(300);
+  await T.rate('food', 8);
+  await P.waitForSelector('.mile.on', { timeout: 4000 }).catch(() => {}); await P.waitForTimeout(1300);
+  ok(await T.text('.mile h2').catch(() => '') === 'Первая отметка!' && (await halves(P, '.mile'))[0].c === await col(P, 8), 'первая отметка: в окне — кружок с этой оценкой');
+  await T.shot('orb-first');
+  await T.close();
+
+  // «уменьшение движения»: цвет сразу, без анимаций
+  T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), reduced: true, tag: 'кружок без движения' }); P = T.page;
+  await T.rate('food', 6);
+  h = await halves(P);
+  ok(h[0].c === await col(P, 6) && h[0].n === 1 && h[0].rest && await P.evaluate(() => !document.querySelector('.orb').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length && !document.querySelector('#sparks').children.length), '«уменьшение движения»: половинка закрашена сразу, ничего не летит', JSON.stringify(h));
+  await T.close();
+
+  // записи из версий с персонажем: имя в журнале бережём, на экране его нет нигде
+  const old = demo(12, NOW); old.pet = { name: 'Пушинка', u: 7 };
+  T = await open(PHONE, { doc: old, keys: { bags: { tap: { left: [9, 8, 7, 11], last: 3 }, tapScarf: { left: [1], last: 0 } }, bags2: 1 }, tag: 'прежние записи' }); P = T.page;
+  await T.rate('sport', 5);
+  eq([(await T.doc()).pet, (await T.day(TODAY)).sport, Object.keys((await T.doc()).days).length >= 10], [{ name: 'Пушинка', u: 7 }, 5, true], 'прежние записи читаются, имя из них не стирается');
+  await T.tap('#tswipe .orb-b');
+  let all = await P.evaluate(() => document.body.innerText);
+  for (const id of ['cal', 'set']) { await T.tap('.tab[data-id="' + id + '"]'); await P.waitForTimeout(200); all += await P.evaluate(() => document.body.innerText); }
+  await T.tap('[data-a="how"]'); await P.waitForTimeout(400); all += await P.evaluate(() => document.body.innerText);
+  ok(!/Мелли|Луня|Пушинка|маршмеллоу|зефир|коньк|варежк|шарф|каток/i.test(all), 'персонажа на экранах нет нигде', (all.match(/.{0,20}(Мелли|Луня|Пушинка|маршмеллоу|зефир|коньк|варежк|шарф|каток).{0,20}/i) || [])[0]);
+  await T.close();
 }
 
-// ---------- реакции: заметка, факторы, касания, время суток ----------
+// Ответы на заметку, факторы, касание, время суток и долгую разлуку.
 async function react() {
-  console.log('Реакции Мелли:');
+  console.log('Ответы на заметку и факторы:');
   const PH = require('../tests/load.js').PHRASES;
-  const from = (text, kind) => PH[kind].map((t) => t.replace('{name}', 'Мелли')).includes(text);
-  const S = (P) => P.evaluate(() => ({ act: Zef.act, live: Zef.live, mood: Zef.moodName, at: Zef.at ? (Zef.at.closest('#island') ? 'плашка' : Zef.at.closest('#tswipe') ? 'сцена' : 'другое') : '', plate: document.querySelector('#island').classList.contains('on') }));
-  const act = (P, list, ms) => P.waitForFunction((l) => l.includes(Zef.act), list, { timeout: ms || 4000 }).then(() => true, () => false);
-  const free = (P) => P.waitForFunction(() => !Zef.act, null, { timeout: 12000 }).catch(() => {});
-  const live = (P) => P.waitForFunction(() => Zef.live, null, { timeout: 8000 }).then(() => true, () => false);
+  const from = (text, kind) => PH[kind].includes(text);
+  const plate = (P) => P.evaluate(() => document.querySelector('#island').classList.contains('on'));
+  const says = (P, kind, ms) => P.waitForFunction((l) => { const p = document.querySelector('#tswipe #say'); return !!p && l.includes(p.textContent.replace(/\u00A0/g, ' ').replace(/\u2060/g, '')); }, PH[kind], { timeout: ms || 4000 }).then(() => true, () => false);
   const write = async (T, text) => { await T.tap('#note'); await T.page.fill('#note', text); };
   const done = (P) => P.evaluate(() => document.activeElement.blur());
-  // плашка появилась и ушла
   const gone = async (P) => { const on = (v) => P.waitForFunction((v) => document.querySelector('#island').classList.contains('on') === v, v, { timeout: 9000 }); await on(true).catch(() => {}); await on(false); };
   const jobs = [];
 
-  // заметка: пишет — смотрит, дописала — отвечает по словам; Мелли не видно — плашкой, живая
+  // заметка: дописала — ответ по словам; кружка не видно — плашкой с маленьким кружком
   jobs.push(async () => {
-    const T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, tag: 'заметка' }), P = T.page;
-    await live(P); await free(P);
-    await write(T, 'Сегодня день рождения подруги');
-    ok((await S(P)).mood === 'watch', 'пишет заметку — Мелли смотрит на текст', (await S(P)).mood);
-    await done(P);
-    ok(await act(P, ['party']), 'в заметке день рождения — праздник', JSON.stringify(await S(P)));
-    ok(from(await T.say(), 'n_party'), 'и фраза о празднике', await T.say());
+    const T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), tag: 'заметка' }), P = T.page;
+    await write(T, 'Сегодня день рождения подруги'); await done(P);
+    ok(await says(P, 'n_party'), 'в заметке день рождения — праздник', await T.say());
     await P.waitForFunction(() => document.querySelector('#island').classList.contains('on'), null, { timeout: 3000 }).catch(() => {});
-    let s = await S(P);
-    ok(s.plate && s.at === 'плашка' && s.live, 'Мелли на экране не видно — отвечает плашкой, живая', JSON.stringify(s));
-    await P.waitForTimeout(900); await T.shot('react-plate');
-    await gone(P); await P.waitForTimeout(600);
-    s = await S(P);
-    ok(s.at === 'сцена' && s.live, 'плашка ушла — Мелли снова на катке', JSON.stringify(s));
-    // дописала другое — отвечает на новое; ничего не поменяла — молчит
+    ok(await plate(P) && await P.locator('#island .orb.mini .oh').count() === 2, 'кружка на экране не видно — ответ плашкой');
+    await P.waitForTimeout(500); await T.shot('react-plate');
+    await gone(P); await P.waitForTimeout(300);
     await write(T, 'Сегодня день рождения подруги. Устала страшно'); await done(P);
-    ok(await act(P, ['droop', 'comfort']), 'дописала «устала» — жалеет', JSON.stringify(await S(P)));
-    await gone(P); await P.waitForTimeout(500);
+    ok(await says(P, 'n_tired'), 'дописала «устала» — ответ на новое', await T.say());
+    await gone(P); await P.waitForTimeout(300);
     const was = await T.say();
     await T.tap('#note'); await done(P); await P.waitForTimeout(700);
-    ok(await T.say() === was && !(await S(P)).plate, 'заметку только открыли и закрыли — молчит', await T.say());
+    ok(await T.say() === was && !(await plate(P)), 'заметку только открыли и закрыли — молчит', await T.say());
     await write(T, 'Сегодня день рождения подруги. Устала страшно. Овсянка'); await done(P);
-    ok(await act(P, ['jot']) && from(await T.say(), 'jot'), 'слова незнакомые — «Записала»', await T.say());
+    ok(await says(P, 'jot'), 'слова незнакомые — «Записано»', await T.say());
     await T.close();
   });
   // задумалась посреди заметки: знакомые слова — отвечает, незнакомые — не мешает
   jobs.push(async () => {
-    const T = await open([834, 1194], { doc: demo(3, NOW, { bare: true }), gl: true, tag: 'заметка на планшете' }), P = T.page;
-    await live(P); await free(P);
+    const T = await open([834, 1194], { doc: demo(3, NOW, { bare: true }), tag: 'заметка на планшете' }), P = T.page;
+    const was = await T.say();
     await write(T, 'Овсянка'); await P.waitForTimeout(3700);
-    ok((await S(P)).act !== 'jot', 'пишет незнакомое и думает — Мелли не перебивает', JSON.stringify(await S(P)));
+    ok(await T.say() === was, 'пишет незнакомое и думает — не перебиваем', await T.say());
     await P.fill('#note', 'Овсянка, потом была пробежка');
-    ok(await act(P, ['run'], 6000), 'дописала «пробежка» — бежит рядом', JSON.stringify(await S(P)));
-    const s = await S(P);
-    ok(s.at === 'сцена' && !s.plate, 'Мелли видно — отвечает на месте, без плашки', JSON.stringify(s));
-    await P.waitForTimeout(700); await T.shot('react-run');
+    ok(await says(P, 'n_run', 6000), 'дописала «пробежка» — ответ о пробежке', await T.say());
+    ok(!(await plate(P)) && await P.evaluate(() => Orb.moving), 'кружок видно — он и отвечает, без плашки');
+    await P.waitForTimeout(300); await T.shot('react-run');
     // дописала и сразу поставила оценку — отвечает на оценку
     await P.fill('#note', 'Овсянка, потом была пробежка. Болит голова');
     await T.rate('sport', 10); await P.waitForTimeout(700);
-    ok(['axel', 'leap', 'party'].includes((await S(P)).act) || (await S(P)).at === 'другое', 'сразу после заметки поставила 10 — радуется оценке', JSON.stringify(await S(P)));
+    ok(from(await T.say(), 'sportHi'), 'сразу после заметки поставила 10 — ответ на оценку', await T.say());
     ok((await T.day(TODAY)).note === 'Овсянка, потом была пробежка. Болит голова', 'заметка при этом сохранилась');
     await T.close();
   });
-  // факторы: свои движения, снятый — молча, свой фактор узнаётся по названию
+  // факторы: свои слова, снятый — молча, свой фактор узнаётся по названию
   jobs.push(async () => {
-    const T = await open([1133, 744], { doc: demo(3, NOW), gl: true, tag: 'факторы' }), P = T.page;
-    await live(P); await free(P);
+    const T = await open([1133, 744], { doc: demo(3, NOW), tag: 'факторы' }), P = T.page;
     const fx = async (name, was) => P.evaluate(([n, w]) => { const f = Object.values(DOC.factors).find((x) => x.name === n && !x.d); const id = f ? f.id : addFactor({ name: n, emo: '', group: 'Жизнь', k: 'yn' }); setFactor(shownDay(), id, w); refresh(); return id; }, [name, was]);
-    for (const [name, list] of [['Плохо спала', ['rubeyes', 'yawn']], ['Болею', ['wrap', 'sneeze']], ['Стресс', ['breathe']], ['Много работы', ['wipe']], ['Прогулка с собакой', ['snow', 'aww']]]) {
-      const id = await fx(name, 0);
-      await P.evaluate((id) => document.querySelector('#tswipe [data-a="fx"][data-id="' + id + '"]').click(), id);
-      ok(await act(P, list, 1500), 'фактор «' + name + '» — ' + list.join(' или '), JSON.stringify(await S(P)));
+    const hit = (id) => P.evaluate((id) => document.querySelector('#tswipe [data-a="fx"][data-id="' + id + '"]').click(), id);
+    for (const [name, kind] of [['Плохо спала', 'n_nosleep'], ['Болею', 'n_sick'], ['Стресс', 'n_worry'], ['Много работы', 'n_work'], ['Прогулка с собакой', 'n_walk']]) {
+      await hit(await fx(name, 0));
+      ok(await says(P, kind, 1500) || (name === 'Прогулка с собакой' && await says(P, 'n_pet', 400)), 'фактор «' + name + '» — свой ответ', await T.say());
     }
-    const say = await T.say(), id = await fx('Болею', 1);
-    await P.evaluate(() => Zef.play('look'));
-    await P.evaluate((id) => document.querySelector('#tswipe [data-a="fx"][data-id="' + id + '"]').click(), id); await P.waitForTimeout(150);
-    ok((await S(P)).act === 'look' && await T.say() === say, 'фактор сняли — молчит', JSON.stringify(await S(P)));
-    const odd = await fx('Кварц', 0);
-    await P.evaluate((id) => document.querySelector('#tswipe [data-a="fx"][data-id="' + id + '"]').click(), odd);
-    ok(await act(P, ['nod'], 1500) && await T.say() === say, 'незнакомый фактор — просто кивает', JSON.stringify(await S(P)));
+    const say = await T.say();
+    await hit(await fx('Болею', 1)); await P.waitForTimeout(200);
+    ok(await T.say() === say, 'фактор сняли — молчит', await T.say());
+    await hit(await fx('Кварц', 0)); await P.waitForTimeout(150);
+    ok(await T.say() === say && await P.evaluate(() => Orb.moving), 'незнакомый фактор — кружок просто качнулся', await T.say());
     await T.shot('react-factor');
     await T.close();
   });
-  // касания: куда попал палец — тем и отвечает
+  // время: небо — по часам; давно не было отметок — приветливое слово (раз в день)
   jobs.push(async () => {
-    const T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), gl: true, tag: 'касания' }), P = T.page;
-    await live(P); await free(P);
-    const b = await P.locator('#tswipe .pet .zef').boundingBox(), px = b.height / 2.15, cx = b.x + b.width / 2, ice = b.y + b.height - 0.27 * px;
-    const spots = { pat: [0, 1.64], muff: [-0.46, 1.31], boop: [0.02, 1.26], scarf: [-0.1, 0.99], tickle: [-0.1, 0.72], kick: [0.12, 0.2], five: [0.76, 0.62] };
-    for (const [k, [x, y]] of Object.entries(spots)) {
-      await P.evaluate(() => Zef.mount(document.querySelector('#tswipe .pet .zef'), { mood: 'idle', idle: false })); await P.waitForTimeout(120);
-      await P.touchscreen.tap(cx + x * px, ice - y * px); await P.waitForTimeout(90);
-      ok((await S(P)).act === k, 'касание (' + x + '; ' + y + ') — ' + k, JSON.stringify(await S(P)));
-      await P.waitForTimeout(700);
-    }
-    await P.waitForTimeout(5200);
-    for (let i = 0; i < 7; i++) { await P.touchscreen.tap(cx, ice - 1.2 * px); await P.waitForTimeout(140); }
-    ok((await S(P)).act === 'dizzy' && from(await T.say(), 'tapDizzy'), 'много касаний подряд — закружилась голова', JSON.stringify(await S(P)) + ' ' + await T.say());
-    await P.waitForTimeout(800); await T.shot('react-dizzy');
-    // сама себя занимает: через несколько секунд — новое движение, без повторов подряд
-    const seen = await P.evaluate(() => { const el = document.querySelector('#tswipe .pet .zef'); Zef.mount(el, { mood: 'idle' }); const out = []; let was = '', t = 0; const gl = document.querySelector('.zef-cv').getContext('webgl2'), px = new Uint8Array(4); while (t < 150) { t += 0.5; Zef.seek(t); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); /* дождаться рисунка, иначе очередь видеокарты копится */ const a = Zef.act; if (a && a !== was) out.push([a, Math.round(t * 10) / 10]); was = a; } Zef.run(); return out; });
-    const gaps = seen.slice(1).map((x, i) => x[1] - seen[i][1]);
-    ok(seen.length >= 14 && Math.max(...gaps) < 13.5 && seen.every((x, i) => !i || x[0] !== seen[i - 1][0]), 'без касаний: за 2,5 минуты ' + seen.length + ' занятий, подряд не повторяются', JSON.stringify(seen));
-    ok(new Set(seen.map((x) => x[0])).size >= 10 && seen.some((x) => ['spin', 'hop', 'turn', 'swan', 'dance', 'glide', 'leap', 'lap'].includes(x[0])), 'занятия разные, среди них трюки', String(new Set(seen.map((x) => x[0])).size));
-    await T.close();
-  });
-  // время: утром потягивается, поздно клюёт носом; давно не было — соскучилась (один раз); небо над катком — по часам
-  jobs.push(async () => {
-    for (const [t, sky, list, what] of [['08:10', 't-morn', ['stretch'], 'утро: потягивается'], ['14:00', 't-day', null, 'день'], ['19:30', 't-eve', null, 'вечер'], ['22:40', 't-night', ['doze'], 'поздно: клюёт носом']]) {
-      const T = await open(PHONE, { doc: demo(5, NOW), gl: true, now: at('2026-12-20T' + t + ':00'), tag: 'время ' + t }), P = T.page;
-      ok(await P.evaluate((c) => document.querySelector('#tswipe .scene').classList.contains(c), sky), what + ' — небо ' + sky);
-      if (list) ok(await act(P, list, 9000), what, JSON.stringify(await S(P)));
-      await T.shot('react-' + sky);
+    for (const [t, sky, what, seen] of [['08:10', 't-morn', 'утро', '.sun'], ['14:00', 't-day', 'день', '.sun'], ['19:30', 't-eve', 'вечер', '.moon'], ['22:40', 't-night', 'ночь', '.moon']]) {
+      const T = await open(PHONE, { doc: demo(5, NOW), now: at('2026-12-20T' + t + ':00'), tag: 'время ' + t }), P = T.page;
+      const r = await P.evaluate((c) => ({ sky: document.querySelector('#tswipe .scene').classList.contains(c), seen: ['.sun', '.moon'].filter((s) => getComputedStyle(document.querySelector('#tswipe ' + s)).display !== 'none') }), sky);
+      ok(r.sky && r.seen.join() === seen, what + ' — небо ' + sky + ', ' + (seen === '.sun' ? 'солнце' : 'луна'), JSON.stringify(r));
+      await P.waitForTimeout(900); await T.shot('react-' + sky);
       await T.close();
     }
   });
   jobs.push(async () => {
-    const T = await open(PHONE, { doc: demo(5, at('2026-12-13T14:00:00')), gl: true, tag: 'разлука' }), P = T.page;
-    ok(await act(P, ['missed'], 9000) && from(await T.say(), 'missed'), 'неделю не было отметок — рада встрече', await T.say());
+    const T = await open(PHONE, { doc: demo(5, at('2026-12-13T14:00:00')), tag: 'разлука' }), P = T.page;
+    ok(await says(P, 'missed'), 'неделю не было отметок — «С возвращением»', await T.say());
     await T.shot('react-missed');
     await P.reload(); await P.waitForTimeout(600);
     ok(!from(await T.say(), 'missed'), 'второй раз за день об этом не говорит', await T.say());
     await T.close();
-    // выключено в настройках — молчит обо всём, кроме касаний
+    // выключено в настройках — молчит обо всём, кроме касания
     const doc = demo(3, NOW, { bare: true }); doc.set = { cheer: 0, u: 5 };
-    const Q = await open(PHONE, { doc, gl: true, tag: 'без поздравлений' }), q = Q.page;
-    await live(q); await free(q);
+    const Q = await open(PHONE, { doc, tag: 'без поздравлений' }), q = Q.page;
     const was = await Q.say();
     await write(Q, 'День рождения!'); await done(q); await q.waitForTimeout(900);
-    ok(await Q.say() === was && !(await S(q)).plate && (await S(q)).act !== 'party', 'поздравления выключены — на заметку не отвечает', await Q.say());
+    ok(await Q.say() === was && !(await plate(q)), 'поздравления выключены — на заметку не отвечает', await Q.say());
+    await q.evaluate(() => window.scrollTo(0, 0)); await q.waitForTimeout(150);
+    await Q.rate('food', 9); await q.waitForTimeout(1500);
+    ok(!from(await Q.say(), 'foodHi') && await q.evaluate(() => document.querySelector('#tswipe .oh.l').classList.contains('on') && !document.querySelector('#sparks').children.length), 'и на оценку: половинка закрашена, но без фраз и искр', await Q.say());
     await Q.close();
   });
-  const pick = ONLY.map((x) => /^react([1-3])$/.exec(x)).filter(Boolean).map((m) => +m[1]); // react1…react3 — по две проверки: можно запускать одновременно
-  for (let i = 0; i < jobs.length; i += 2) if (!pick.length || pick.includes(i / 2 + 1)) await Promise.all(jobs.slice(i, i + 2).map((f) => f().catch((e) => ok(false, 'реакции оборвались', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')))));
+  await Promise.all(jobs.map((f) => f().catch((e) => ok(false, 'ответы оборвались', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')))));
 }
 
 // ---------- редкие случаи: полночь, отмена после других правок, две вкладки, заметка, вырез экрана ----------
@@ -2202,7 +2068,8 @@ async function edges() {
   eq(doc.days['2026-12-18'].f, { fBadSleep: 1, fTired001: 3 }, 'прошлые отметки и сила на месте');
 
   // оценку сняли — похвала за неё не остаётся
-  await P.evaluate(() => Cheer.closeMile()); // окно серии после прежних оценок
+  await P.waitForTimeout(900); // окно серии после прежних оценок выходит не сразу
+  await P.evaluate(() => Cheer.closeMile());
   await P.waitForTimeout(400);
   await T.rate('sport', 9);
   await P.waitForTimeout(1300);
@@ -2370,53 +2237,29 @@ async function edges() {
 // Секунды здесь не меряются (машина может быть занята) — только порядок и шаг времени от кадра к кадру.
 async function firstFrames() {
   console.log('Первые кадры:');
-  // каждый кадр: когда, время Мелли, время сцены, открыта ли сцена
+  // каждый кадр: когда, время сцены, время полосы загрузки
   const probe = () => {
     window.__fr = [];
     const f = () => {
-      const z = window.Zef0 && window.Zef0(), a = document.querySelector('#splash [data-f], #splash [data-p]'), x = a && a.getAnimations()[0], bar = document.querySelector('.sp-bar i'), y = bar && bar.getAnimations()[0];
-      window.__fr.push([performance.now(), z ? z.T : 0, x ? +x.currentTime || 0 : 0, y ? +y.currentTime || 0 : 0, window.__splash ? window.__splash.t0 : 0]);
+      const a = document.querySelector('#splash [data-f], #splash [data-p]'), x = a && a.getAnimations()[0], bar = document.querySelector('.sp-bar i'), y = bar && bar.getAnimations()[0];
+      window.__fr.push([performance.now(), x ? +x.currentTime || 0 : 0, y ? +y.currentTime || 0 : 0]);
       requestAnimationFrame(f);
     };
     requestAnimationFrame(f);
-    window.Zef0 = () => { try { return Zef.stats(); } catch (e) { return null; } };
   };
-  const PHONE_GL = { link: 45, first: 35, draw: 2 };
+  let T, P;
   for (let n = 1; n <= SCENES.length; n++) {
-    const T = await open(PHONE, { doc: demo(30, NOW), splash: true, fake: PHONE_GL, probe, url: URL0 + '?scene=' + n, tag: 'первые кадры ' + n }), P = T.page;
-    await P.waitForFunction(() => window.__splash.t0 && performance.now() - window.__splash.t0 > 1500);
+    T = await open(PHONE, { doc: demo(30, NOW), splash: true, probe, url: URL0 + '?scene=' + n, tag: 'первые кадры ' + n }); P = T.page;
+    await P.waitForFunction(() => window.__splash.t0 && performance.now() - window.__splash.t0 > 900);
     const r = await P.evaluate(() => {
-      const t0 = window.__splash.t0, F = window.__fr, step = [];
-      for (let i = 1; i < F.length; i++) if (F[i][0] > t0 + 1) step.push((F[i][1] - F[i - 1][1]) * 1000 - (F[i][0] - F[i - 1][0]) * 1.7);
-      return { t0: Math.round(t0), early: F.filter((x) => x[0] < t0 && (x[1] > 0 && !window.__splash.pet ? 0 : x[1] > 0 || x[2] > 0 || x[3] > 0)).length, late: window.__gl.first.filter((t) => t > t0).length, first: window.__gl.first.length, jump: Math.round(Math.max(...step)),
-        run: F[F.length - 1][2] > 500 && F[F.length - 1][3] > 500, pet: window.__splash.pet, T: F[F.length - 1][1], behind: Math.round((F[F.length - 1][0] - t0) - F[F.length - 1][1] * 1000) };
+      const t0 = window.__splash.t0, F = window.__fr, A = document.querySelector('#splash').getAnimations({ subtree: true }).filter((a) => !a.animationName && !a.transitionProperty), T = A.map((a) => +a.currentTime);
+      return { t0: Math.round(t0), early: F.filter((x) => x[0] < t0 && (x[1] > 0 || x[2] > 0)).length, run: F[F.length - 1][1] > 300 && F[F.length - 1][2] > 300, n: A.length, apart: Math.round(Math.max(...T) - Math.min(...T.filter((t, i) => A[i].playState === 'running'))),
+        under: [...document.querySelectorAll('#app .star, #app .cl, #app .orb-b')].filter((e) => getComputedStyle(e).display !== 'none' && getComputedStyle(e).animationPlayState === 'running').length };
     });
-    ok(r.early === 0 && r.run, 'сцена ' + n + ': до начала ничего не движется, потом всё идёт', JSON.stringify(r));
-    ok(r.first >= 3 && r.late === 0, 'сцена ' + n + ': 3D собрано до начала — в движении ничего не рисуется впервые', JSON.stringify(r));
-    if (r.pet) ok(r.jump < 25 && Math.abs(r.behind) < 250, 'сцена ' + n + ': время Мелли идёт без скачков и вместе со сценой', JSON.stringify(r));
+    ok(r.early === 0 && r.run && r.t0 < 2200, 'сцена ' + n + ': до начала ничего не движется, потом всё идёт', JSON.stringify(r));
+    ok(r.apart < 40 && !r.under, 'сцена ' + n + ': всё началось вместе, под заставкой ничего не движется', JSON.stringify(r));
     await T.close();
   }
-  // режим энергосбережения iPhone: 30 кадров в секунду — это тоже ровно, и спокойная Мелли не становится вдвое реже
-  const slowRaf = () => {
-    const raf = window.requestAnimationFrame.bind(window);
-    let q = [], odd = false;
-    const beat = (t) => { odd = !odd; if (odd) { const l = q; q = []; for (const [, f] of l) f(t); } raf(beat); };
-    raf(beat);
-    let id = 1;
-    window.requestAnimationFrame = (f) => { q.push([++id, f]); return id; };
-    window.cancelAnimationFrame = (i) => { q = q.filter((x) => x[0] !== i); };
-    window.__ticks = 0; const c = () => { window.__ticks++; window.requestAnimationFrame(c); }; window.requestAnimationFrame(c);
-  };
-  let T = await open(PHONE, { doc: demo(30, NOW), fake: PHONE_GL, probe: slowRaf, tag: 'энергосбережение' }), P = T.page;
-  await P.waitForFunction(() => Zef.live && Zef.steady && !Zef.act && Zef.stats().T > 0.2 && Zef.stats().parts === 0);
-  const lp = await P.evaluate(async () => { const c0 = window.__gl.clears, k0 = window.__ticks; await new Promise((r) => setTimeout(r, 1000)); return [(window.__gl.clears - c0), window.__ticks - k0]; });
-  const per = await P.evaluate(() => { const c = window.__gl.clears; Zef.seek(1); const n = window.__gl.clears - c; Zef.run(); return n; }); // сколько очисток в одном кадре
-  ok(lp[0] / per > lp[1] * 0.8, 'энергосбережение: спокойная Мелли рисуется каждый кадр, а не через один', JSON.stringify([lp, per]));
-  await T.close();
-  // слабый телефон: кадр рисуется долго — точек меньше, рывков нет
-  const px = async (draw) => { const Q = await open(PHONE, { doc: demo(30, NOW), splash: true, fake: { draw }, url: URL0 + '?scene=3', tag: 'слабый телефон' }); const s = await Q.page.evaluate(() => { const z = Zef.stats(); return z.w * z.h; }); await Q.close(); return s; };
-  const [fast, slow] = [await px(1), await px(24)];
-  ok(fast > 100000 && slow <= Math.max(460000, fast * 0.5), 'телефон не успевает — точек меньше', fast + ' → ' + slow);
   // «Год» и «Месяц»: проявляется только то, что на экране, а не весь лист на 40 лет
   T = await open(PHONE, { doc: demo(400, NOW), tag: 'вид календаря' }); P = T.page;
   await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
@@ -2436,13 +2279,12 @@ async function firstFrames() {
   const t0 = Date.now();
   const only = ONLY;
   const SC = ['scenes', 'day', 'swipe', 'night', 'cal', 'set', 'copy', 'streak', 'reduced', 'desk', 'rotate', 'midnight', 'many'];
-  const run = async (name, fn) => { if (only.length && !only.includes(name) && !(name === 'scenes' && only.some((x) => SC.includes(x))) && !(name === 'react' && only.some((x) => /^react\d$/.test(x)))) return; try { await fn(); } catch (e) { ok(false, 'проверка «' + name + '» оборвалась', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')); } };
+  const run = async (name, fn) => { if (only.length && !only.includes(name) && !(name === 'scenes' && only.some((x) => SC.includes(x)))) return; try { await fn(); } catch (e) { ok(false, 'проверка «' + name + '» оборвалась', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')); } };
   await run('view', viewAll);
   put('dev', 1);
   await run('scenes', scenarios);
   await run('edges', edges);
-  await run('zef', zef);
-  await run('moves', moves);
+  await run('orb', orb);
   await run('react', react);
   await run('first', firstFrames);
   await run('sview', splashView);
@@ -2453,7 +2295,6 @@ async function firstFrames() {
   const uniq = [...new Set(allErrs)];
   ok(uniq.length === 0, 'нет ошибок в консоли', uniq.slice(0, 6).join(' || '));
   await browser.close();
-  if (browserGl) await browserGl.close();
   server.close();
   console.log('\n' + (fails ? 'НЕ ПРОШЛО: ' + fails + ' из ' + (fails + passed) + '\n  — ' + failed.join('\n  — ') : 'Всё прошло: ' + passed + ' проверок') + ' (' + Math.round((Date.now() - t0) / 1000) + ' с). Скриншоты — в .work/check' + PART + '/');
   process.exit(fails ? 1 : 0);

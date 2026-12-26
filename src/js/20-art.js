@@ -1,4 +1,4 @@
-// Рисунки: линейные значки интерфейса. Персонаж — в 21-zef.js.
+// Рисунки: линейные значки интерфейса.
 const ICONS = {
   today: '<circle cx="12" cy="12" r="8.2"/><path class="d" d="M12 3.8a8.200 8.200 0 0 0 0 16.400z"/>',
   calendar: '<rect x="3.500" y="5" width="17" height="15" rx="4"/><path d="M3.500 10h17M8 3v4M16 3v4"/><circle class="d" cx="8.300" cy="14.300" r="1.100"/><circle class="d" cx="12" cy="14.300" r="1.100"/><circle class="d" cx="15.700" cy="14.300" r="1.100"/>',

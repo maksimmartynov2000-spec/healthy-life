@@ -1,7 +1,7 @@
-// Экран «Сегодня» — любой день: неделя сверху, персонаж, две оценки, факторы дня и заметка.
+// Экран «Сегодня» — любой день: неделя сверху, кружок дня с фразой, две оценки, факторы дня и заметка.
 // Каждое касание сохраняется сразу. Свайп влево-вправо листает дни, свайп по неделе — недели.
 const shownDay = () => VIEW.tday || DRAWN || todayStr();
-let SAY = null; // фраза персонажа, сказанная в ответ на оценку: {d, text}
+let SAY = null; // фраза, сказанная в ответ на оценку, заметку или фактор: {d, text}
 function setDay(d) {
   noteFlush();
   if (SAY && SAY.d !== d) SAY = null;
@@ -71,17 +71,10 @@ function dayBody(d) {
   h += rateCard('food', x) + rateCard('sport', x) + '</div><div class="t-col">' + factorsHtml(x) + noteHtml(x) + '</div></div>';
   return h;
 }
-// настроение персонажа по дню
-function moodOf(d, x) {
-  if (d > todayStr()) return 'sleep';
-  const vs = [x.food, x.sport].filter(Boolean);
-  if (vs.length && vs.reduce((a, b) => a + b, 0) / vs.length >= 7.5) return 'joy';
-  return 'idle';
-}
-// что персонаж говорит сам, пока его не спросили
+// что написано рядом с кружком, пока не на что отвечать
 function sayOf(d, x) {
   const today = todayStr(), sp = x.sport > 0 || !!x.rest;
-  if (d > today) return 'Этот день ещё впереди. Я пока посплю.';
+  if (d > today) return 'Этот день ещё впереди.';
   if (x.food && sp) return d === today ? 'День отмечен. Спасибо, что зашла!' : 'Этот день отмечен.';
   if (x.food) return 'Питание отмечено. А как со спортом?';
   if (sp) return 'Спорт отмечен. А как с питанием?';
@@ -89,16 +82,17 @@ function sayOf(d, x) {
   const h = now().getHours();
   return h < 5 ? 'Уже поздно. Отметим день — и спать?' : h < 12 ? 'Доброе утро! Как настроение?' : h < 18 ? 'Привет! Как проходит день?' : 'Добрый вечер! Как прошёл день?';
 }
-const STARS = [[7, 52, 1], [31, 40, 0], [40, 58, 2], [49, 34, 1], [57, 50, 0], [66, 36, 2], [75, 56, 1], [84, 30, 0], [96, 60, 2]];
-// небо над катком — по часам: утро, день, вечер с огоньками, ночь
+const STARS = [[45, 12, 1], [52, 30, 0], [58, 9, 2], [66, 20, 1], [73, 7, 0], [80, 27, 2], [88, 13, 1], [95, 34, 0], [6, 14, 2], [14, 7, 0], [38, 26, 1], [3, 42, 0]];
+// небо над холмами — по часам: утро, день, вечер, ночь
 const skyOf = () => { const h = now().getHours(); return h < 5 || h >= 22 ? 't-night' : h < 9 ? 't-morn' : h < 17 ? 't-day' : 't-eve'; };
+const CLOUD = '<svg viewBox="0 0 64 26"><path d="M14 25a10 10 0 0 1-1-19.900A15 15 0 0 1 41 6a10 10 0 0 1 10 5 7.200 7.200 0 0 1 1 14z"/></svg>';
+const SKY = '<div class="sky" aria-hidden="true">' + STARS.map(([l, t, k]) => '<i class="star s' + k + '" style="left:' + l + '%;top:' + t + '%"></i>').join('')
+  + '<svg class="moon" viewBox="0 0 40 40"><path d="M33 24.500A14.500 14.500 0 0 1 15.500 7 14.500 14.500 0 1 0 33 24.500z"/></svg><i class="sun"></i><i class="cl c1">' + CLOUD + '</i><i class="cl c2">' + CLOUD + '</i></div>'
+  + '<svg class="hill" viewBox="0 0 396 64" preserveAspectRatio="none" aria-hidden="true"><path class="a" d="M0 40Q70 4 160 28T330 22T396 30V64H0z"/><path class="b" d="M0 54Q90 26 200 44T396 40V64H0z"/></svg>';
 function sceneHtml(d, x, fut) {
   const text = SAY && SAY.d === d ? SAY.text : sayOf(d, x);
-  return '<section class="scene ' + skyOf() + '" data-zefbox><div class="sky" aria-hidden="true">'
-    + STARS.map(([l, t, k]) => '<i class="star s' + k + '" style="left:' + l + '%;top:' + t + '%"></i>').join('')
-    + '<svg class="moon" viewBox="0 0 40 40"><path d="M33 24.500A14.500 14.500 0 0 1 15.500 7 14.500 14.500 0 1 0 33 24.500z"/></svg></div>'
-    + '<div class="rink" aria-hidden="true"><i class="ln"></i><i class="gl"></i><i class="lw"><i class="lm a"></i><i class="lm b"></i></i></div>'
-    + '<button type="button" class="pet" data-a="pet" aria-label="' + esc(DOC.pet.name) + '">' + Zef.html(moodOf(d, x)) + '</button>'
+  return '<section class="scene ' + skyOf() + '">' + SKY
+    + '<button type="button" class="orb-b" data-a="orb" aria-label="' + Orb.say(x) + '">' + Orb.html(x) + '</button>'
     + '<div class="say"><p id="say">' + esc(nb(text)) + '</p></div></section>';
 }
 function rateValue(k, x) {
@@ -123,11 +117,11 @@ function meterPaint(el, v) {
   el.style.setProperty('--c', Core.colorOf(v) || 'transparent');
   [...el.children].forEach((p, i) => { p.classList.toggle('on', i < v); p.classList.toggle('cur', i === v - 1); });
 }
-// обновить на месте всё, что зависит от оценок открытого дня: карточки, неделю, персонажа
-function patchDay(d) {
-  if (TAB !== 'today' || shownDay() !== d) return;
+// обновить на месте всё, что зависит от оценок открытого дня: карточки, неделю, кружок. o — как наполнять (Orb.set); возвращает, когда долетит капля
+function patchDay(d, o) {
+  if (TAB !== 'today' || shownDay() !== d) return 0;
   const x = Core.dayOf(DOC, d), box = $('#tswipe');
-  if (!box) return;
+  if (!box) return 0;
   for (const k of ['food', 'sport']) {
     const card = $('#rate-' + k, box);
     if (!card) continue;
@@ -143,7 +137,9 @@ function patchDay(d) {
   const wk = $('#week');
   if (wk) wk.outerHTML = weekHtml(d, todayStr());
   if (!SAY || SAY.d !== d) sayText(sayOf(d, x));
-  petMood(moodOf(d, x));
+  const b = $('.orb-b', box);
+  if (b) b.setAttribute('aria-label', Orb.say(x));
+  return Orb.set(Orb.el, x, o);
 }
 function sayText(text, pop) {
   const p = $('#tswipe #say');
@@ -152,10 +148,10 @@ function sayText(text, pop) {
   p.textContent = text;
   const b = p.parentNode;
   sayFit();
-  if (b.animate && !REDUCED()) b.animate(pop ? [{ transform: 'scale(.9)', opacity: 0.3 }, { transform: 'scale(1.03)', opacity: 1, offset: 0.6 }, { transform: 'none', opacity: 1 }] : [{ opacity: 0.35 }, { opacity: 1 }], { duration: pop ? 360 : 240, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+  if (b.animate && !REDUCED()) b.animate(pop ? [{ transform: 'translate3d(0,10px,0)', opacity: 0 }, { transform: 'none', opacity: 1 }] : [{ opacity: 0.25 }, { opacity: 1 }], { duration: pop ? 420 : 240, easing: 'cubic-bezier(.2, .8, .3, 1)' });
 }
 // Сцена не меняет высоту от длины фразы (иначе карточки под пальцем прыгают): длинная фраза — чуть мельче;
-// луна гаснет, когда облачко поднялось до неё.
+// луна и солнце гаснут, когда текст поднялся до них.
 function sayFit() {
   const b = $('#tswipe .say'), sc = b && b.closest('.scene');
   if (!b) return;
@@ -164,48 +160,19 @@ function sayFit() {
   const room = parseFloat(cs.minHeight) - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   if (b.offsetHeight > room) b.classList.add('sm');
   if (b.offsetHeight > room) { b.classList.remove('sm'); b.classList.add('xs'); }
-  sc.classList.toggle('nomoon', b.offsetTop < 60);
+  sc.classList.toggle('nomoon', b.offsetTop < 48);
 }
 AFTER.push(() => { if (TAB === 'today') sayFit(); });
 addEventListener('resize', () => { if (TAB === 'today') sayFit(); });
-let moodTm = 0;
-// настроение персонажа: mood на ms миллисекунд (потом — обычное для дня) или насовсем
-function petMood(mood, ms) {
-  const el = $('#tswipe .pet .zef');
-  if (!el) return;
-  clearTimeout(moodTm);
-  Zef.setStill(el, mood);
-  if (Zef.at === el) Zef.mood(mood);
-  if (ms) moodTm = setTimeout(() => { const d = shownDay(), t = document.activeElement; petMood(t && t.id === 'note' && canEdit(d) ? 'watch' : moodOf(d, Core.dayOf(DOC, d))); }, ms);
-}
-ACT.pet = (el, e) => {
+// касание кружка — мягко пружинит, рядом — тёплое слово
+ACT.orb = () => {
   const d = shownDay();
-  if (d > todayStr()) { sayText('Тс-с… Я сплю. Приходи в этот день.', true); SAY = { d, text: 'Тс-с… Я сплю. Приходи в этот день.' }; return; }
-  const kind = React.touch(e);
-  if (!kind) return;
-  const text = phrase(kind !== 'tapDizzy' && ++petN % 3 === 0 ? 'tap' : kind); // каждая третья фраза — не про касание, а просто тёплая
+  Orb.react(Orb.el, 'joy');
+  if (d > todayStr()) return;
+  const text = phrase('tap', d !== todayStr());
   SAY = { d, text };
   sayText(text, true);
 };
-let petN = 0;
-// Живая Мелли на «Сегодня»: холст переезжает в сцену открытого дня. keep — тот же день, движения не прерывать;
-// dir — день только что перелистнули: качнулась, как после остановки
-let PET_DIR = 0;
-function petMount(act) {
-  const el = TAB === 'today' && started() && $('#tswipe .pet .zef');
-  if (!el || Splash.pet) return; // на заставке Мелли сейчас нужна сама
-  const d = shownDay(), dir = PET_DIR;
-  PET_DIR = 0;
-  if (!Zef.mount(el, { mood: moodOf(d, Core.dayOf(DOC, d)), keep: !dir, lap: true, snow: 14 })) return;
-  Zef.temper(React.temper(d));
-  if (dir) Zef.nudge(-dir * 1.7);
-  if (act) Zef.play(act);
-}
-AFTER.push(() => petMount());
-// палец на Мелли — она сминается под ним, отпустили — пружинит
-const zefUnder = (e) => { const f = Zef.at, p = f && e.target.closest && e.target.closest('[data-zpet], .pet'); return !!p && p.contains(f); };
-document.addEventListener('pointerdown', (e) => { Zef.look(e.clientX, e.clientY); if (zefUnder(e)) Zef.press(e.clientX, e.clientY); }, { passive: true });
-for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => Zef.release(), { passive: true });
 
 // ---------- оценка: касание или движение пальца по шкале ----------
 let MET = null, metAt = 0, scrollAt = 0;
@@ -216,10 +183,10 @@ function applyScore(k, d, v, el) {
   const first = Core.ratedCount(DOC) === 0;
   setScore(d, k, v);
   if (!v) SAY = null; // оценку сняли — и фраза о ней больше не к месту
-  patchDay(d);
   const pill = el && v ? el.children[v - 1] : null;
+  const wait = patchDay(d, { from: pill, soft: v < 5 });
   if (pill && pill.animate && !REDUCED()) pill.animate([{ transform: 'scale(.86)' }, { transform: 'scale(1.16)', offset: 0.55 }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.3, .8, .3, 1)' });
-  if (v) Cheer.score(k, d, v, false, pill || el, first);
+  if (v) Cheer.score(k, d, v, false, pill || el, first, wait);
 }
 document.addEventListener('pointerdown', (e) => {
   const on = hitEl(e, e.target), el = on.closest && on.closest('.meter');
@@ -272,9 +239,9 @@ ACT.rest = (el) => {
   const on = !Core.dayOf(DOC, d).rest, first = Core.ratedCount(DOC) === 0;
   setRest(d, on);
   if (!on) SAY = null;
-  patchDay(d);
+  const wait = patchDay(d, { from: on ? el : null });
   if (el.animate && !REDUCED()) el.animate([{ transform: 'scale(.94)' }, { transform: 'scale(1.05)', offset: 0.6 }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
-  if (on) Cheer.score('sport', d, 0, true, el, first);
+  if (on) Cheer.score('sport', d, 0, true, el, first, wait);
 };
 
 // ---------- факторы дня ----------
@@ -301,7 +268,6 @@ ACT.fx = (el) => {
   if (!f || !canEdit(d)) return;
   const cur = Core.dayOf(DOC, d).f[f.id] || 0, lv = f.k === 'lv' ? (cur + 1) % 4 : cur ? 0 : 1;
   setFactor(d, f.id, lv);
-  Zef.temper(React.temper(d));
   if (lv && !cur) React.factor(d, f);
   el.classList.toggle('on', !!lv);
   el.setAttribute('aria-pressed', !!lv);
@@ -345,14 +311,11 @@ document.addEventListener('focusin', (e) => {
   if (e.target.id !== 'note') return;
   noteAt = now().getTime();
   React.noteOpen(shownDay(), e.target.value);
-  if (canEdit(shownDay())) petMood('watch'); // смотрит, что она пишет
 });
 document.addEventListener('focusout', (e) => {
   if (e.target.id !== 'note') return;
   const d = shownDay();
   noteFlush();
-  petMood(moodOf(d, Core.dayOf(DOC, d)));
-  Zef.temper(React.temper(d));
   React.noteDone(d, e.target.value);
 });
 window.addEventListener('pagehide', noteFlush);

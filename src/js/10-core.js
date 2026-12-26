@@ -1,7 +1,7 @@
 // Ядро: даты, журнал дней, оценки, факторы, серии, объединение копий. Здесь нет ни DOM, ни хранилища — только расчёты.
 // Любая правка — с тестом в tests/core.js.
 //
-// Журнал (doc): { v, pet: {name, u}, set: {cheer, u},
+// Журнал (doc): { v, set: {cheer, u},
 //   groups:  { id: {id, name, o, u, d} },                       группы факторов («Сон», «Самочувствие»…)
 //   factors: { id: {id, name, emo, g, k, o, u, d} },            g — группа ('' — без группы), k: 'yn' было / не было, 'lv' — сила 1–3
 //   days:    { 'ГГГГ-ММ-ДД': {food, sport, rest, f, note, u} } } food и sport — 0 (нет оценки) или 1…10, rest — день отдыха,
@@ -60,8 +60,8 @@ const Core = (() => {
   const ID_RE = /^[A-Za-z0-9]{4,20}$/;
   const str = (s, n) => (typeof s === 'string' ? s.replace(/[\u0000-\u0008\u000B-\u001F]/g, '').slice(0, n) : '');
   const num = (n) => (typeof n === 'number' && isFinite(n) ? n : 0);
-  const PET = 'Мелли', PET_OLD = 'Луня'; // до версии 7 здесь был зайчик Луня: имя, которое не меняли, меняется вместе с персонажем
-  const blank = () => ({ v: 1, pet: { name: PET, u: 0 }, set: { cheer: 1, u: 0 }, groups: {}, factors: {}, days: {} });
+  // pet — имя персонажа из версий 1–12: сам персонаж убран, а запись, если она есть, бережём
+  const blank = () => ({ v: 1, set: { cheer: 1, u: 0 }, groups: {}, factors: {}, days: {} });
   // первый знак целиком (эмодзи бывают из нескольких кодов)
   function firstGlyph(s) {
     s = str(s, 40).trim();
@@ -78,9 +78,8 @@ const Core = (() => {
   function clean(doc) {
     const out = blank();
     if (!doc || typeof doc !== 'object') return out;
-    const pet = doc.pet && typeof doc.pet === 'object' ? doc.pet : {};
-    out.pet = { name: str(pet.name, 20).trim() || PET, u: num(pet.u) };
-    if (out.pet.name === PET_OLD) out.pet.name = PET;
+    const pet = doc.pet && typeof doc.pet === 'object' ? str(doc.pet.name, 20).trim() : '';
+    if (pet) out.pet = { name: pet, u: num(doc.pet.u) };
     const set = doc.set && typeof doc.set === 'object' ? doc.set : {};
     out.set = { cheer: set.cheer === 0 || set.cheer === false ? 0 : 1, u: num(set.u) };
     for (const [id, g] of Object.entries(doc.groups && typeof doc.groups === 'object' ? doc.groups : {})) {
@@ -119,7 +118,8 @@ const Core = (() => {
   function merge(a, b) {
     a = clean(a); b = clean(b);
     const out = blank();
-    out.pet = b.pet.u > a.pet.u ? b.pet : a.pet;
+    const pet = !a.pet || (b.pet && b.pet.u > a.pet.u) ? b.pet : a.pet;
+    if (pet) out.pet = pet;
     out.set = b.set.u > a.set.u ? b.set : a.set;
     for (const key of ['groups', 'factors', 'days']) {
       for (const id of new Set([...Object.keys(a[key]), ...Object.keys(b[key])])) {
@@ -230,6 +230,12 @@ const Core = (() => {
     }
     return null;
   }
+  // дни самой серии, от раннего к позднему, не больше max последних; у тренировок дни отдыха пропускаются
+  function streakDays(doc, m, d, max) {
+    const out = [];
+    for (let i = 0; i < LIMIT && out.length < Math.min(m.n, max || m.n); i++, d = addDays(d, -1)) if (m.kind !== 'sport' || !(doc.days[d] && doc.days[d].rest)) out.unshift(d);
+    return out;
+  }
   // всего дней с оценкой
   const ratedCount = (doc) => Object.values(doc.days).filter(rated).length;
 
@@ -292,9 +298,9 @@ const Core = (() => {
     toDay, fromDay, addDays, diff, isDate, weekday, addMonths, localDate, weekStart, monthLen,
     MONTHS, MONTHS_GEN, MONTHS_SHORT, WD_SHORT, WD_FULL, plural, dayMonth, dateText, dayWd,
     SCALE, REST, score, colorOf, emptyDay, dayOf, rated, hasData, halves, cheerKind,
-    PET, blank, stamp, clean, merge, mergeStats, firstGlyph,
+    blank, stamp, clean, merge, mergeStats, firstGlyph,
     groups, factors, layout, nextOrder, factorDays,
-    streakLog, streakFood, streakSport, MILESTONES, milestone, ratedCount,
+    streakLog, streakFood, streakSport, streakDays, MILESTONES, milestone, ratedCount,
     NIGHT_H, nightDate, draw,
     WEEK_MS, hash, cloudDue, devKind, copyName, mergeAll,
   };
