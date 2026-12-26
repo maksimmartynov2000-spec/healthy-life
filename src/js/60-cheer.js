@@ -1,4 +1,4 @@
-// Поздравления и поддержка: фраза после оценки, искры из кружка дня, окно за круглую серию.
+// Поздравления и поддержка: фраза после оценки, искры из знака дня, окно за круглую серию.
 // Ненавязчиво: только за сегодня и вчера, не чаще раза в 20 секунд на одну оценку; выключается в настройках.
 const Cheer = (() => {
   const last = {};
@@ -54,7 +54,7 @@ const Cheer = (() => {
   }
   const centerOf = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 
-  // плашка сверху — когда кружка дня на экране не видно: фраза и маленький кружок этого же дня
+  // плашка сверху — когда знака дня на экране не видно: фраза и маленький знак этого же дня
   let islTm = 0;
   function island(text, o) {
     const el = $('#island');
@@ -76,7 +76,7 @@ const Cheer = (() => {
     if (el) el.classList.remove('on');
   }
 
-  // видно ли фразу рядом с кружком дня (учитываем и клавиатуру)
+  // видно ли фразу рядом со знаком дня (учитываем и клавиатуру)
   function seen() {
     const p = $('#tswipe .say'), r = p ? p.getBoundingClientRect() : null, v = window.visualViewport;
     const top = v ? v.offsetTop : 0, h = v ? v.height : window.innerHeight;
@@ -84,7 +84,7 @@ const Cheer = (() => {
   }
   // искры по виду ответа: heart — сердечки, joy — звёздочки, party — конфетти
   const SPARK = { heart: ['heart', 5], joy: ['spark', 9], party: ['confetti', 30] };
-  // сказать фразу: на «Сегодня», а если её не видно — плашкой сверху. o: act — как ведёт себя кружок (21-orb), k — какую половинку только что поставили
+  // сказать фразу: на «Сегодня», а если её не видно — плашкой сверху. o: act — как ведёт себя знак дня (21-orb), k — какую оценку только что поставили
   function say(text, d, o) {
     if (text) { SAY = { d, text }; sayText(text, true); }
     if (seen()) {
@@ -117,7 +117,7 @@ const Cheer = (() => {
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
     el.innerHTML = '<div class="mile-bg" data-a="mile-ok"></div><div class="mile-card">'
-      + (n ? '<div class="mile-days" style="--n:' + cols + '">' + days.map((x, i) => discHtml(DOC.days[x]).replace('class="disc"', 'class="disc" style="animation-delay:' + Math.round(260 + i * Math.min(150, 1500 / n)) + 'ms"')).join('') + '</div>'
+      + (n ? '<div class="mile-days" style="--n:' + cols + '">' + days.map((x, i) => Mark.disc(DOC.days[x]).replace('class="disc"', 'class="disc" style="animation-delay:' + Math.round(260 + i * Math.min(150, 1500 / n)) + 'ms"')).join('') + '</div>'
         : '<div class="mile-orb">' + Orb.html(Core.dayOf(DOC, d || shownDay()), 'big') + '</div>')
       + '<h2>' + esc(nbText(title)) + '</h2><p>' + esc(nbText(t[1])) + '</p><button type="button" class="btn pri wide" data-a="mile-ok">Ура!</button></div>';
     document.body.appendChild(el);
@@ -143,7 +143,7 @@ const Cheer = (() => {
     return true;
   }
 
-  // после оценки: k — food или sport, v — оценка (0, если день отдыха), el — плашка под пальцем, wait — когда до кружка долетит капля
+  // после оценки: k — food или sport, v — оценка (0, если день отдыха), el — плашка под пальцем, wait — когда до знака долетит капля
   function score(k, d, v, rest, el, first, wait) {
     if (!DOC.set.cheer) return;
     if (Core.diff(d, todayStr()) < -1) return; // старые дни заполняют молча
@@ -157,10 +157,10 @@ const Cheer = (() => {
     const text = phrase(kind, d !== todayStr());
     say(text, d, { k });
     if (!el || mile) return;
-    // кружок видно — искры из половинки, когда она наполнилась; нет — из-под пальца, следующим кадром: касание отвечает сразу
-    const kindOf = rest ? 'spark' : v >= 8 ? 'confetti' : v >= 5 ? 'spark' : 'heart', half = k === 'food' ? 'l' : 'r';
-    const fire = () => { const p = Orb.spot(Orb.el, half) || (el.isConnected ? centerOf(el) : null); if (p && TAB === 'today') burst(p[0], p[1], kindOf); };
-    if (Orb.spot(Orb.el, half)) setTimeout(fire, (wait || 0) + 260); else requestAnimationFrame(fire);
+    // знак дня видно — искры из него, когда он раскрылся; нет — из-под пальца, следующим кадром: касание отвечает сразу
+    const kindOf = rest ? 'spark' : v >= 8 ? 'confetti' : v >= 5 ? 'spark' : 'heart';
+    const fire = () => { const p = Orb.spot(Orb.el) || (el.isConnected ? centerOf(el) : null); if (p && TAB === 'today') burst(p[0], p[1], kindOf); };
+    if (Orb.spot(Orb.el)) setTimeout(fire, (wait || 0) + 320); else requestAnimationFrame(fire);
   }
   return { score, say, seen, busy: () => Date.now() - scoredAt < 1500, burst, island, mileShow, closeMile };
 })();

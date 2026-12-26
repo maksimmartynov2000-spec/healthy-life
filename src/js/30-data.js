@@ -156,7 +156,11 @@ function removeGroup(id) {
   });
 }
 function setCheer(on) {
-  mutate((doc) => { doc.set = { cheer: on ? 1 : 0, u: Core.stamp(doc.set.u, Date.now()) }; });
+  mutate((doc) => { doc.set = Object.assign({}, doc.set, { cheer: on ? 1 : 0, u: Core.stamp(doc.set.u, Date.now()) }); });
+}
+// вид дня: flower, rings или heart (21-mark)
+function setLook(look) {
+  mutate((doc) => { doc.set = Object.assign({}, doc.set, { look, u: Core.stamp(doc.set.u, Date.now()) }); });
 }
 
 // ---------- фразы без повторов ----------

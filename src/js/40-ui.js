@@ -4,9 +4,9 @@ const VIEW = { tday: '', month: '' }; // tday — день, открытый в 
 const SCREENS = {};  // имя вкладки → функция, которая возвращает разметку экрана
 const ACT = {};      // имя действия (data-a) → обработчик
 const AFTER = [];    // что сделать сразу после перерисовки экрана
-const TABS = [['today', 'Сегодня', 'today'], ['cal', 'Календарь', 'calendar'], ['set', 'Настройки', 'gear']];
+const TABS = [['today', 'Сегодня', 'flower'], ['cal', 'Календарь', 'calendar'], ['set', 'Настройки', 'gear']];
 let TOUCHED = 0;     // когда последний раз касались экрана (для самообновления)
-// экран две минуты не трогали — звёзды, облака и кружок замирают: батарея (стили — .zz)
+// экран две минуты не трогали — звёзды, облака и знак дня замирают: батарея (стили — .zz)
 const REST_MS = 120000;
 const restOff = () => document.body.classList.remove('zz');
 setInterval(() => { if (Date.now() - TOUCHED > REST_MS) document.body.classList.add('zz'); }, 10000);
@@ -17,6 +17,7 @@ function render() {
   noteFlush(); // дописанное в заметке — сначала сохранить
   if (DRAWN && DRAWN !== todayStr()) SAY = null; // наступил новый день — вчерашняя фраза больше не к месту
   DRAWN = todayStr();
+  document.documentElement.dataset.look = Mark.look;
   if (VIEW.tday === DRAWN) VIEW.tday = '';
   if (!started()) {
     tabs.hidden = true;
@@ -31,6 +32,10 @@ function render() {
   tabs.hidden = false;
   if (!tabs.firstChild) {
     tabs.innerHTML = TABS.map((t) => '<button type="button" class="tab" data-a="tab" data-id="' + t[0] + '">' + icon(t[2]) + '<span>' + t[1] + '</span></button>').join('');
+  }
+  if (tabs.dataset.look !== Mark.look) { // значок «Сегодня» — в выбранном виде дня
+    tabs.dataset.look = Mark.look;
+    $('.ic', tabs).outerHTML = icon(MARK_ICON[Mark.look]);
   }
   for (const b of tabs.children) {
     const on = b.dataset.id === TAB;

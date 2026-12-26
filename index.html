@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-27·f6cafc02">
-<meta name="app-version" content="13">
+<meta name="app-build" content="2026-12-27·3194e0bd">
+<meta name="app-version" content="14">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#15111F">
@@ -41,7 +41,7 @@
   --danger: #FF9A9A;
   --grad: linear-gradient(135deg, #CDB8FF 0%, #AE92FF 55%, #F7A0CB 100%);
   --ink: #1D1433;            /* тёмный текст на светлой кнопке */
-  --empty: rgba(255, 255, 255, .09);
+  --empty: rgba(255, 255, 255, .1); --empty2: rgba(255, 255, 255, .17);
   --r: 24px;
   --px: 18px;                /* поля страницы */
   --st: env(safe-area-inset-top, 0px);
@@ -108,13 +108,13 @@ h1, h2, h3, p { margin: 0; }
 .lead { font-size: 16.5px; color: var(--text2); line-height: 1.42; margin: 0 4px 16px; }
 .hint { font-size: 14px; color: var(--muted); line-height: 1.4; margin: 8px 6px 14px; }
 
-/* ---------- кружок дня: левая половинка — питание, правая — спорт ---------- */
-.disc { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 28px; height: 28px; flex: none; }
-.disc > i { display: block; background: var(--empty); }
-.disc > i:first-child { border-radius: 999px 0 0 999px; }
-.disc > i:last-child { border-radius: 0 999px 999px 0; }
-.disc.fut > i { background: rgba(255, 255, 255, .035); }
-.disc.big { width: 44px; height: 44px; gap: 3px; }
+/* ---------- знак дня: снаружи — питание, внутри — спорт (21-mark.js) ---------- */
+.disc { display: block; width: 28px; height: 28px; flex: none; }
+.disc path, .mg path, .sp-day path { fill-rule: evenodd; }
+.mk-e { fill: var(--empty); }
+.mk-e.in { fill: var(--empty2); }
+.disc.fut { --empty: rgba(255, 255, 255, .05); --empty2: rgba(255, 255, 255, .08); }
+.disc.big { width: 44px; height: 44px; }
 
 /* ---------- неделя ---------- */
 .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 14px; }
@@ -127,7 +127,7 @@ h1, h2, h3, p { margin: 0; }
 .wd.sel b { color: var(--text); }
 .wd.now.sel b { color: var(--acc); }
 
-/* ---------- кружок дня и фраза ---------- */
+/* ---------- знак дня и фраза ---------- */
 /* небо по времени суток и холмы; холмы и звёзды тянутся вбок, поэтому сцена любой ширины */
 .scene {
   --d: 142px; --s1: #2A1D61; --s2: #5A35A2; --s3: #9A5BC0; --h1: #4A2F92; --h2: #37236F;
@@ -165,30 +165,43 @@ h1, h2, h3, p { margin: 0; }
 .moon, .sun { transition: opacity .25s; }
 .scene.nomoon .moon, .scene.nomoon .sun { opacity: 0; }
 
-/* сам кружок: --d — размер, половинки со своим цветом; снизу вверх их заливает слой b с гребнем волны (21-orb.js) */
+/* сам знак дня: --d — размер; l — питание, r — спорт; s — пустая часть, b — цветной слой поверх (21-orb.js) */
 .orb-b { position: relative; z-index: 2; flex: none; width: var(--d); height: var(--d); border-radius: 50%; -webkit-touch-callout: none; animation: float 7s ease-in-out infinite; }
 @keyframes float { 0%, 100% { transform: translate3d(0, 2px, 0); } 50% { transform: translate3d(0, -3px, 0); } }
-.orb { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--d) * .048); width: var(--d); height: var(--d); transition: transform .22s cubic-bezier(.3, .8, .4, 1); }
+@keyframes sway { 0%, 100% { transform: translate3d(0, 1px, 0) rotate(-3.5deg); } 50% { transform: translate3d(0, -2px, 0) rotate(3.5deg); } }
+[data-look="flower"] .orb-b, [data-look="flower"] .intro-orb { animation: sway 9s ease-in-out infinite; }
+.orb { position: relative; display: block; width: var(--d); height: var(--d); transition: transform .22s cubic-bezier(.3, .8, .4, 1); }
 .orb-b:active .orb, .intro-orb:active .orb { transform: scale(.955); }
-.orb::before { content: ""; position: absolute; inset: calc(var(--d) * -.4); background: radial-gradient(circle calc(var(--d) * .78) at 45% 50%, var(--l) 40%, transparent), radial-gradient(circle calc(var(--d) * .78) at 55% 50%, var(--r) 40%, transparent); opacity: .24; pointer-events: none; }
-.orb > u { position: absolute; inset: 2%; border-radius: 50%; box-shadow: 0 calc(var(--d) * .07) calc(var(--d) * .17) rgba(12, 5, 40, .5); }
-.oh { position: relative; display: block; overflow: hidden; background: #3D3169; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .14); isolation: isolate; }
-.oh.l { border-radius: 100% 0 0 100% / 50% 0 0 50%; } /* половина ровного круга, а не скруглённый прямоугольник */
-.oh.r { border-radius: 0 100% 100% 0 / 0 50% 50% 0; }
-.oh .ic { position: absolute; left: 50%; top: 50%; width: calc(var(--d) * .2); height: calc(var(--d) * .2); margin: calc(var(--d) * -.1); color: #fff; opacity: .5; }
-.oh.l .ic { transform: translateX(6%); }
-.oh.r .ic { transform: translateX(-6%); }
-.oh b { position: absolute; inset: 0; background: linear-gradient(158deg, rgba(255, 255, 255, .34) 0, rgba(255, 255, 255, 0) 46%, rgba(30, 14, 70, .2) 100%), var(--c); }
-.oh.r b { background: linear-gradient(202deg, rgba(255, 255, 255, .26) 0, rgba(255, 255, 255, 0) 46%, rgba(30, 14, 70, .2) 100%), var(--c); }
-.oh b svg { position: absolute; left: 0; bottom: calc(100% - 1px); width: 200%; height: calc(var(--d) * .085); fill: var(--c); }
-.oh::after { content: ""; position: absolute; z-index: 2; left: 16%; top: 9%; width: 90%; height: 42%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0)); opacity: 0; transition: opacity .4s var(--w, 0s); }
-.oh.r::after { left: -28%; }
-.oh.l.on::after { opacity: 1; }
-.oh.r.on::after { opacity: .6; }
+.orb::before { content: ""; position: absolute; inset: calc(var(--d) * -.4); background: radial-gradient(circle calc(var(--d) * .78) at 50% 50%, var(--l) 40%, transparent), radial-gradient(circle calc(var(--d) * .6) at 50% 50%, var(--r) 30%, transparent); opacity: .2; pointer-events: none; }
+.orb > u { position: absolute; inset: 20%; border-radius: 50%; box-shadow: 0 calc(var(--d) * .1) calc(var(--d) * .26) calc(var(--d) * .1) rgba(12, 5, 40, .34); }
+.oh, .oh s, .oh b { position: absolute; inset: 0; display: block; text-decoration: none; }
+.oh s { --c: #7365B8; }
+.oh.r s { --c: #453A78; }
+.oh.r s .co { background: radial-gradient(circle at 36% 28%, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 55%), var(--c); }
+.oh svg:not(.ic) { display: block; width: 100%; height: 100%; }
+.oh .ic { position: absolute; left: var(--x, 50%); top: var(--y, 50%); width: calc(var(--d) * var(--k, .16)); height: calc(var(--d) * var(--k, .16)); transform: translate(-50%, -50%); color: #fff; opacity: .8; }
+.oh.on .ic { visibility: hidden; }
+/* цветок: лепесток — капля с основанием в середине цветка */
+.ptl { position: absolute; left: 32.5%; bottom: 50%; width: 35%; height: 48.500%; border-radius: 50% 50% 50% 50% / 36% 36% 64% 64%; transform-origin: 50% 100%; transform: rotate(var(--a)); background: linear-gradient(0deg, rgba(24, 10, 66, .5) 26%, rgba(24, 10, 66, .12) 58%, rgba(255, 255, 255, .2) 100%), var(--c); box-shadow: 0 0 calc(var(--d) * .02) rgba(24, 10, 66, .35); }
+s > .ptl { background: linear-gradient(0deg, rgba(24, 10, 66, .45) 26%, rgba(24, 10, 66, .1) 60%, rgba(255, 255, 255, .1) 100%), var(--c); }
+.co { position: absolute; inset: 33%; border-radius: 50%; background: radial-gradient(circle at 36% 28%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 52%), radial-gradient(circle at 50% 50%, rgba(30, 14, 70, 0) 52%, rgba(30, 14, 70, .28) 100%), var(--c); box-shadow: 0 calc(var(--d) * .012) calc(var(--d) * .05) rgba(18, 6, 54, .55); }
+.lk-flower .oh.l { --y: 17%; --k: .15; }
+.lk-flower .oh.r { --k: .19; }
+/* кольца */
+.oh circle { fill: none; stroke: var(--c); stroke-linecap: round; }
+.lk-rings .oh.l { --y: 10%; --k: .095; }
+.lk-rings .oh.r { --y: 28.500%; --k: .095; }
+.lk-rings .oh s { --c: #3D3169; }
+.lk-rings .oh.r s { --c: #55488A; }
+.lk-rings .oh .ic { opacity: .85; }
+.lk-rings.orb > u { inset: 8%; }
+/* сердечко */
+.lk-heart .oh.l { --x: 25%; --y: 32%; --k: .15; }
+.lk-heart .oh.r { --y: 47%; --k: .17; }
 .orb.mini { --d: 46px; }
-.orb.mini > u, .orb.mini::before { display: none; }
+.orb.mini > u, .orb.mini::before, .orb.mini .ic { display: none; }
 .orb.big { --d: 176px; }
-/* капля цвета: летит от плашки к кружку */
+/* капля летит от плашки с оценкой к знаку дня: сдвиг вбок — у наружного слоя, вверх — у внутреннего */
 .dropf, .dropf b { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; }
 .dropf b { left: 13px; top: 13px; border-radius: 50%; box-shadow: 0 0 18px rgba(255, 255, 255, .45); }
 .swipe.fut .scene { min-height: 216px; }
@@ -400,7 +413,7 @@ button.frow:active { background: var(--card2); }
 .cd.now .n { background: var(--acc); color: var(--ink); font-weight: 800; opacity: 1; }
 .cd.sel { background: var(--card); }
 .cd:active { background: var(--card); }
-.cal.hl .cd:not(.hit), .cal.hl .md:not(.hit) { opacity: .2; }
+.cal.hl .cd:not(.hit) { opacity: .2; }
 .cal.hl .cd.hit .disc { border-radius: 50%; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px #fff; }
 .lvd { position: absolute; bottom: 1px; left: 0; right: 0; display: flex; justify-content: center; gap: 3px; }
 .lvd i { width: 4px; height: 4px; border-radius: 50%; background: rgba(255, 255, 255, .22); }
@@ -411,12 +424,11 @@ button.frow:active { background: var(--card2); }
 .ym { display: flex; flex-direction: column; justify-content: flex-start; align-self: start; padding: 8px 4px 8px; border-radius: 16px; min-width: 0; min-height: 44px; }
 .ym:active { background: var(--card); }
 .ym b { display: block; font-size: 15px; font-weight: 750; padding: 0 1px 6px; color: var(--text); }
-.mg { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.mg > i { display: block; aspect-ratio: 1; min-width: 0; }
-.md { border-radius: 50%; background: linear-gradient(90deg, var(--dl, var(--empty)) calc(50% - .5px), transparent calc(50% - .5px) calc(50% + .5px), var(--dr, var(--empty)) calc(50% + .5px)); }
-.md.fut { --empty: rgba(255, 255, 255, .035); }
-.md.now { box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 3px var(--acc); }
-.cal.hl .md.hit { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2.5px #fff; }
+.mg { display: block; width: 100%; height: auto; margin: 0 -1px; }
+.mg .dim { opacity: .2; }
+.mk-e.fut { fill: rgba(255, 255, 255, .045); }
+.mg circle { fill: none; stroke-width: 13; stroke: var(--acc); }
+.mg .hit { stroke: #fff; stroke-width: 11; }
 /* месяц, у которого дни ещё не нарисованы: точная высота посчитана в calHeights */
 .cal-m:not(.ok).w4 { height: var(--h4); }
 .cal-m:not(.ok).w5, .cal-y:not(.ok) { height: var(--h5); }
@@ -424,6 +436,17 @@ button.frow:active { background: var(--card2); }
 
 /* ---------- настройки и первый экран ---------- */
 .set-wrap { max-width: 560px; }
+/* вид дня: три плашки, на каждой — неделя */
+.looks { display: grid; gap: 10px; }
+.look { display: block; width: 100%; padding: 14px 16px 13px; border-radius: 22px; background: var(--card2); text-align: left; transition: transform .16s; }
+.look:active { transform: scale(.985); }
+.look.on { box-shadow: inset 0 0 0 2px var(--acc); }
+.look-h { display: flex; align-items: center; justify-content: space-between; font-size: 17px; }
+.look-r { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .28); }
+.look.on .look-r { box-shadow: inset 0 0 0 7.500px var(--acc); }
+.look-w { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 11px 0 10px; }
+.look-w .disc { width: 100%; max-width: 44px; height: auto; aspect-ratio: 1; margin: 0 auto; }
+.look small { display: block; font-size: 14px; line-height: 1.35; color: var(--text2); }
 .sum-card { display: flex; align-items: center; gap: 16px; width: 100%; padding: 16px 18px; margin-bottom: 14px; background: radial-gradient(130% 160% at 10% 0%, #41327A 0%, #2A2052 50%, #231D35 100%); }
 .sum-card .orb { --d: 54px; flex: none; }
 .sum-t { min-width: 0; }
@@ -452,7 +475,7 @@ body[data-tab="intro"] { background: radial-gradient(120% 70% at 50% 0%, #33275F
 .mile.on .mile-card { opacity: 1; transform: none; }
 .mile-orb { display: grid; place-items: center; padding: 34px 0 34px; }
 .mile-orb .orb { --d: 148px; }
-/* дни серии: кружки появляются один за другим */
+/* дни серии: дни появляются один за другим */
 .mile-days { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 7px; width: min(100%, var(--n) * 48px); margin: 18px auto 20px; }
 .mile-days .disc { width: 100%; height: auto; aspect-ratio: 1; animation: daypop .46s cubic-bezier(.3, 1.6, .5, 1) both; }
 @keyframes daypop { from { opacity: 0; transform: scale(.3); } }
@@ -571,14 +594,10 @@ html.nosplash #splash { display: none; }
   .sp-bar { width: 200px; height: 6px; margin-top: 24px; }
   .sp-hint { font-size: 18px; bottom: calc(var(--sb) + 30px); }
 }
-/* кружок дня: две половинки, пустые — как в календаре */
-.sp-day { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--d) * .065); width: var(--d); height: var(--d); }
-.sp-day > i { position: relative; display: block; background: rgba(255, 255, 255, .11); }
-.sp-day > i:first-child { border-radius: 100% 0 0 100% / 50% 0 0 50%; }
-.sp-day > i:last-child { border-radius: 0 100% 100% 0 / 0 50% 50% 0; }
-.sp-day b { position: absolute; inset: 0; border-radius: inherit; }
-.sp-day > i:first-child b { transform-origin: 100% 50%; }
-.sp-day > i:last-child b { transform-origin: 0 50%; }
+/* знак дня: пустой, цветные части — слоями поверх */
+.sp-day { width: var(--d); height: var(--d); }
+.sp-day > i, .sp-day b { position: absolute; inset: 0; display: block; }
+.sp-day svg { display: block; width: 100%; height: 100%; }
 .sp-at { width: max-content; transform: translate(-50%, -50%); }
 .sp-chip { display: flex; align-items: center; gap: calc(var(--u) * 7); height: calc(var(--u) * 38); padding: 0 calc(var(--u) * 14); border-radius: 99px; background: #3A3160; color: var(--text); font-size: calc(var(--u) * 15.5); font-weight: 650; white-space: nowrap; box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 18) rgba(8, 4, 22, .35); }
 .sp-chip .ic { width: calc(var(--u) * 19); height: calc(var(--u) * 19); color: var(--acc); }
@@ -645,6 +664,7 @@ html.nosplash #splash { display: none; }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="mkHi" x1=".15" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset=".55" stop-color="#1E0E46" stop-opacity="0"/><stop offset="1" stop-color="#1E0E46" stop-opacity=".22"/></linearGradient></defs></svg>
 <div id="splash" aria-hidden="true">
   <div class="sp-sky"></div>
   <div class="sp-in">
@@ -752,7 +772,7 @@ const Core = (() => {
   const dayWd = (s) => dayMonth(s) + ' (' + WD_SHORT[weekday(s)] + ')'; // «19 декабря (сб)»
 
   // ---------- оценки ----------
-  // Одна мягкая шкала на обе половинки кружка: коралловый → янтарный → салатовый → мятный.
+  // Одна мягкая шкала на питание и спорт: коралловый → янтарный → салатовый → мятный.
   const SCALE = ['', '#F26D5F', '#F5855B', '#F79F59', '#F9B95B', '#F3D262', '#D8DB69', '#B5DA77', '#92D88A', '#77D5A5', '#66D2BE'];
   const REST = '#A493F2';   // день отдыха — спокойный сиреневый, не «плохая оценка»
   const score = (v) => (Number.isInteger(v) && v >= 1 && v <= 10 ? v : 0);
@@ -761,7 +781,7 @@ const Core = (() => {
   const dayOf = (doc, d) => doc.days[d] || emptyDay();
   const rated = (x) => !!x && (x.food > 0 || x.sport > 0 || !!x.rest);
   const hasData = (x) => rated(x) || (!!x && (Object.keys(x.f || {}).length > 0 || !!x.note));
-  // цвета половинок: '' — пусто
+  // цвета двух частей знака дня: l — питание, r — спорт; '' — пусто
   const halves = (x) => ({ l: x ? colorOf(x.food) : '', r: x ? (x.rest ? REST : colorOf(x.sport)) : '' });
   // какой набор фраз подходит оценке
   const cheerKind = (k, v, rest) => (k === 'sport' && rest ? 'rest' : v >= 8 ? k + 'Hi' : v >= 5 ? k + 'Mid' : k + 'Lo');
@@ -770,6 +790,7 @@ const Core = (() => {
   const ID_RE = /^[A-Za-z0-9]{4,20}$/;
   const str = (s, n) => (typeof s === 'string' ? s.replace(/[\u0000-\u0008\u000B-\u001F]/g, '').slice(0, n) : '');
   const num = (n) => (typeof n === 'number' && isFinite(n) ? n : 0);
+  const LOOKS = ['flower', 'rings', 'heart']; // как выглядит день (21-mark); не выбрано — цветок
   // pet — имя персонажа из версий 1–12: сам персонаж убран, а запись, если она есть, бережём
   const blank = () => ({ v: 1, set: { cheer: 1, u: 0 }, groups: {}, factors: {}, days: {} });
   // первый знак целиком (эмодзи бывают из нескольких кодов)
@@ -792,6 +813,7 @@ const Core = (() => {
     if (pet) out.pet = { name: pet, u: num(doc.pet.u) };
     const set = doc.set && typeof doc.set === 'object' ? doc.set : {};
     out.set = { cheer: set.cheer === 0 || set.cheer === false ? 0 : 1, u: num(set.u) };
+    if (LOOKS.includes(set.look)) out.set.look = set.look;
     for (const [id, g] of Object.entries(doc.groups && typeof doc.groups === 'object' ? doc.groups : {})) {
       if (!ID_RE.test(id) || !g || typeof g !== 'object') continue;
       const name = str(g.name, 30).trim();
@@ -830,7 +852,8 @@ const Core = (() => {
     const out = blank();
     const pet = !a.pet || (b.pet && b.pet.u > a.pet.u) ? b.pet : a.pet;
     if (pet) out.pet = pet;
-    out.set = b.set.u > a.set.u ? b.set : a.set;
+    const [set, old] = b.set.u > a.set.u ? [b.set, a.set] : [a.set, b.set];
+    out.set = set.look || !old.look ? set : Object.assign({}, set, { look: old.look }); // на втором устройстве вид дня не выбирали — выбор с первого остаётся
     for (const key of ['groups', 'factors', 'days']) {
       for (const id of new Set([...Object.keys(a[key]), ...Object.keys(b[key])])) {
         const x = a[key][id], y = b[key][id];
@@ -1182,7 +1205,7 @@ const PHRASES = {
     'Отдых засчитан. Завтра будут силы.',
     'Сегодня восстанавливаемся. Ты это заслужила.',
   ],
-  // касание кружка
+  // касание знака дня
   tap: [
     'Как ты сегодня?',
     'Ты справляешься лучше, чем думаешь.',
@@ -1210,7 +1233,7 @@ const PHRASES = {
   n_pain: ['Ох, бедная. Пусть скорее отпустит.', 'Пусть станет легче — и поскорее.', 'Побереги себя. Остальное подождёт.', 'Можно прилечь и ничего не делать.'],
   n_sad: ['Грустить можно. Торопиться некуда.', 'Поплачь, если хочется. Потом — тёплый чай.', 'Этот день пройдёт. Станет легче.', 'Укутайся и выдохни. Ты у себя есть.'],
   n_angry: ['Топни как следует. Раз, два… Полегчало?', 'Злиться — нормально. Выдыхаем.', 'Есть от чего рассердиться. Имеешь право.', 'Выпусти пар — и станет легче.'],
-  n_worry: ['Вдох… и медленный выдох. Кружок дышит вместе с тобой.', 'Не всё сразу. Сейчас — просто вдох.', 'Плечи вниз, выдох подлиннее. Вот так.', 'Подыши вместе с кружком — станет тише.'],
+  n_worry: ['Вдох… и медленный выдох. Ещё раз, не спеша.', 'Не всё сразу. Сейчас — просто вдох.', 'Плечи вниз, выдох подлиннее. Вот так.', 'Подыши вместе с кружком — станет тише.'],
   n_nosleep: ['Ляг сегодня пораньше, ладно?', 'Не выспалась — значит, дела только самые нужные.', 'Глазки слипаются… Побереги себя.', 'Сонной тоже можно быть. Просто помедленнее.'],
   n_tired: ['Ты столько сделала. Можно просто посидеть.', 'Присядь. Мир подождёт десять минут.', 'Устала — значит, пора себя пожалеть.', 'Сил мало — и дел поменьше. Всё честно.'],
   n_party: ['Ура, праздник! Загадывай желание.', 'Праздник! Конфетти уже летит.', 'Пусть будет много радости!', 'Тортик, свечка, желание. Загадала?'],
@@ -1245,7 +1268,10 @@ const MILE_TEXT = {
 /* ===== js/20-art.js ===== */
 // Рисунки: линейные значки интерфейса.
 const ICONS = {
-  today: '<circle cx="12" cy="12" r="8.2"/><path class="d" d="M12 3.8a8.200 8.200 0 0 0 0 16.400z"/>',
+  // вид дня — в меню и в настройках (21-mark)
+  flower: '<path d="M8.66 6.21a3.35 3.35 0 0 1 6.69 0a3.35 3.35 0 0 1 3.34 5.79a3.35 3.35 0 0 1 -3.34 5.79a3.35 3.35 0 0 1 -6.69 0a3.35 3.35 0 0 1 -3.34 -5.79a3.35 3.35 0 0 1 3.34 -5.79z"/><circle class="d" cx="12" cy="12" r="2.700"/>',
+  rings: '<circle cx="12" cy="12" r="8.500"/><circle class="d" cx="12" cy="12" r="3.800"/>',
+  heart2: '<path d="M12 20.300S3.600 15 3.600 8.900A4.600 4.600 0 0 1 12 6.400a4.600 4.600 0 0 1 8.400 2.500C20.400 15 12 20.300 12 20.300z"/><circle class="d" cx="12" cy="11.500" r="2.500"/>',
   calendar: '<rect x="3.500" y="5" width="17" height="15" rx="4"/><path d="M3.500 10h17M8 3v4M16 3v4"/><circle class="d" cx="8.300" cy="14.300" r="1.100"/><circle class="d" cx="12" cy="14.300" r="1.100"/><circle class="d" cx="15.700" cy="14.300" r="1.100"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.800v2.400M12 18.800v2.400M21.200 12h-2.400M5.200 12H2.800M18.500 5.500l-1.700 1.700M7.200 16.800l-1.700 1.700M18.500 18.500l-1.700-1.700M7.200 7.200 5.500 5.500"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -1274,21 +1300,109 @@ const icon = (name, cls) => '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewB
 const barsSvg = (n) => '<svg class="bars" viewBox="0 0 20 16" aria-hidden="true">'
   + [0, 1, 2].map((i) => '<rect x="' + (2 + i * 6) + '" y="' + (10 - i * 4) + '" width="4" height="' + (5 + i * 4) + '" rx="1.500"' + (i < n ? ' class="on"' : '') + '/>').join('') + '</svg>';
 
+/* ===== js/21-mark.js ===== */
+// «Знак дня»: как выглядит день — в неделе, в календаре, на «Сегодня», в окнах и в заставке. В знаке две части:
+// l — питание (большая, снаружи), r — спорт (внутри). Видов три, выбираются в настройках (DOC.set.look):
+// цветок — лепестки и серединка, кольца — большое и маленькое (длина — оценка), сердечко — большое и внутри маленькое.
+// Здесь только форма; большой живой знак на «Сегодня» — в 21-orb.
+const Mark = (() => {
+  const LOOKS = {
+    flower: { name: 'Цветок', title: 'Цветок дня', how: 'Лепестки — питание, серединка — спорт. Цвет — твоя оценка.', rest: 'Сиреневая серединка.', first: 'Поставь первую оценку — цветок распустится' },
+    rings: { name: 'Кольца', title: 'Кольца дня', how: 'Большое — питание, маленькое — спорт. Чем выше оценка, тем длиннее кольцо.', rest: 'Маленькое кольцо — сиреневое и целое.', first: 'Поставь первую оценку — кольцо начнёт расти' },
+    heart: { name: 'Сердечко', title: 'Сердечко дня', how: 'Само сердечко — питание, внутри — спорт. Цвет — твоя оценка.', rest: 'Сиреневая серединка.', first: 'Поставь первую оценку — сердечко станет цветным' },
+  };
+  const n1 = (n) => String(Math.round(n * 10) / 10);
+  // Форма — список кусков [dx, dy, путь]: начало куска от середины знака и относительный путь; знак вписан в квадрат 100 × 100
+  const disk = (r) => [[-r, 0, 'a' + r + ' ' + r + ' 0 1 0 ' + 2 * r + ' 0a' + r + ' ' + r + ' 0 1 0-' + 2 * r + ' 0z']];
+  // венчик: n круглых лепестков радиуса r на расстоянии D от середины
+  function corolla(n, D, r) {
+    const h = Math.PI / n, R = D * Math.cos(h) + Math.sqrt(r * r - Math.pow(D * Math.sin(h), 2)); // на каком расстоянии лепестки сходятся
+    const p = (i) => { const a = (2 * i - 1) * h; return [R * Math.sin(a), -R * Math.cos(a)]; };
+    let s = '';
+    for (let i = 0; i < n; i++) { const a = p(i), b = p(i + 1); s += 'a' + r + ' ' + r + ' 0 0 1 ' + n1(b[0] - a[0]) + ' ' + n1(b[1] - a[1]); }
+    return [[p(0)[0], p(0)[1], s + 'z']];
+  }
+  function heart(k, dy) {
+    const f = (...a) => a.map((x) => n1(x * k)).join(' ');
+    return [[0, dy + 42 * k, 'c' + f(-4, 0, -44, -26, -44, -57) + 'a' + f(23.5, 23.5) + ' 0 0 1 ' + f(44, -14) + 'a' + f(23.5, 23.5) + ' 0 0 1 ' + f(44, 14) + 'c' + f(0, 31, -40, 57, -44, 57) + 'z']];
+  }
+  // кольцо: r — радиус середины, W — толщина; v от 1 до 10 — какая часть пройдена, концы круглые и не смыкаются до десятки
+  const RING = { l: 40, r: 21.5 }, W = 13;
+  const sweep = (k, v) => (v >= 10 ? 360 : v / 9 * (346 - 2 * Math.atan2(W / 2, RING[k]) * 180 / Math.PI));
+  function ring(k, v) {
+    const r = RING[k], A = r + W / 2, B = r - W / 2, c = W / 2;
+    if (v >= 10) return disk(A).concat(disk(B));
+    const t = sweep(k, v) * Math.PI / 180, s = Math.sin(t), q = Math.cos(t), big = t > Math.PI ? 1 : 0;
+    return [[0, -A, 'a' + A + ' ' + A + ' 0 ' + big + ' 1 ' + n1(A * s) + ' ' + n1(A - A * q) + 'a' + c + ' ' + c + ' 0 0 1 ' + n1((B - A) * s) + ' ' + n1((A - B) * q)
+      + 'a' + B + ' ' + B + ' 0 ' + big + ' 0 ' + n1(-B * s) + ' ' + n1(B * q - B) + 'a' + c + ' ' + c + ' 0 0 1 0 ' + (B - A) + 'z']];
+  }
+  const SHAPES = {
+    flower: { l: corolla(8, 31.5, 15).concat(disk(20.5)), r: disk(16) },
+    heart: { l: heart(1, 0).concat(heart(0.54, -1)), r: heart(0.41, -1.5) },
+  };
+  const RINGS = { l: [], r: [] };
+  for (const k of ['l', 'r']) for (let v = 1; v <= 10; v++) RINGS[k][v] = ring(k, v);
+  const LEVEL = {}; // цвет → оценка: у колец от неё зависит длина
+  Core.SCALE.forEach((c, i) => { if (c) LEVEL[c] = i; });
+  LEVEL[Core.REST] = 10;
+  // форма части k цветом c ('' — пустая)
+  const shape = (look, k, c) => (look === 'rings' ? RINGS[k][c ? LEVEL[c] || 10 : 10] : SHAPES[look][k]);
+  const path = (sh, x, y) => sh.map(([a, b, s]) => 'M' + n1(x + a) + ' ' + n1(y + b) + s).join('');
+
+  const get = () => (LOOKS[DOC.set.look] ? DOC.set.look : 'flower');
+  const part = (k, c, look) => '<path ' + (c ? 'fill="' + c + '"' : 'class="mk-e' + (k === 'r' ? ' in' : '') + '"') + ' d="' + path(shape(look || get(), k, c), 50, 50) + '"/>';
+  // маленький знак дня: неделя, календарь, окно серии. x — день (или {food, sport, rest})
+  function disc(x, cls, look) {
+    const h = Core.halves(x), lk = look || get();
+    const one = (k, c) => (c && lk !== 'rings' ? '' : part(k, '', lk)) + (c ? part(k, c, lk) : '');
+    return '<svg class="disc' + (cls ? ' ' + cls : '') + '" viewBox="0 0 100 100" aria-hidden="true" data-l="' + h.l + '" data-r="' + h.r + '">' + one('l', h.l) + one('r', h.r) + '</svg>';
+  }
+  // месяц в виде «Год» — одним рисунком: дни одного цвета — один путь (в году их 365 — так в разы легче).
+  // days — [{i — место в сетке 7 × 6, l, r, fut, now, hit}], hl — выбран фактор: остальные дни бледные
+  const CELL = 120;
+  function month(days, hl) {
+    const lk = get(), out = [{}, {}];
+    let marks = '';
+    for (const d of days) {
+      const x = 50 + d.i % 7 * CELL, y = 50 + Math.floor(d.i / 7) * CELL, g = out[hl && !d.hit ? 0 : 1];
+      const add = (key, k, c) => { g[key] = (g[key] || '') + path(shape(lk, k, c), x, y); };
+      for (const [k, c] of [['l', d.l], ['r', d.r]]) {
+        if (!c || lk === 'rings') add(d.fut ? 'f' : k === 'r' ? 'n' : 'e', k, '');
+        if (c) add(c, k, c);
+      }
+      if (hl && d.hit || d.now) marks += '<circle class="' + (hl && d.hit ? 'hit' : 'now') + '" cx="' + x + '" cy="' + y + '" r="58"/>';
+    }
+    const E = { e: 'mk-e', n: 'mk-e in', f: 'mk-e fut' };
+    const draw = (g) => Object.keys(g).map((c) => '<path ' + (E[c] ? 'class="' + E[c] + '"' : 'fill="' + c + '"') + ' d="' + g[c] + '"/>').join('');
+    return '<svg class="mg" viewBox="-10 -10 840 720" aria-hidden="true">' + (Object.keys(out[0]).length ? '<g class="dim">' + draw(out[0]) + '</g>' : '') + '<g>' + draw(out[1]) + '</g>' + marks + '</svg>';
+  }
+  return { LOOKS, part, disc, month, sweep, RING, W, path, shape, level: (c) => LEVEL[c] || 10, get look() { return get(); }, get info() { return LOOKS[get()]; } };
+})();
+
 /* ===== js/21-orb.js ===== */
-// «Кружок дня» — большой кружок из двух половинок, как в календаре: слева питание, справа спорт.
-// Поставила оценку — от плашки к кружку летит капля её цвета, половинка наполняется снизу вверх, кружок пружинит.
-// Пустая половинка — с бледным значком. Двигаются только transform и opacity; при «уменьшении движения» цвет меняется сразу.
+// Большой живой знак дня — на «Сегодня», в приветствии, в плашке сверху, в окне первой отметки, в настройках. Форма — в 21-mark.
+// Поставила оценку — от плашки к знаку летит капля её цвета, и он раскрывается: у цветка один за другим распускаются
+// лепестки, кольцо растёт, сердечко раскрывается. Пустая часть — тёмная, с бледным значком (вилка, гантель).
+// Двигаются только transform и opacity (у колец — ещё штрих); при «уменьшении движения» цвет меняется сразу.
 const Orb = (() => {
-  const WAVE = '<svg viewBox="0 0 120 12" preserveAspectRatio="none"><path d="M0 12V6Q15 0 30 6T60 6 90 6 120 6V12z"/></svg>';
-  const layer = (c) => '<b style="--c:' + c + '">' + WAVE + '</b>';
   const calm = (el) => REDUCED() || !el.animate;
+  const VB = '<svg viewBox="0 0 100 100">';
+  const PETALS = [0, 2, 4, 6, 1, 3, 5, 7]; // сначала задние лепестки, потом передние
+  // часть k (l — питание, r — спорт) цвета c; '' — пустая
+  function body(look, k, c) {
+    if (look === 'flower') return k === 'l' ? PETALS.map((i) => '<i class="ptl" style="--a:' + i * 45 + 'deg"></i>').join('') : '<i class="co"></i>';
+    if (look === 'heart') { const d = Mark.path(Mark.shape('heart', k, c), 50, 50); return VB + '<path d="' + d + '" fill="var(--c)"/><path d="' + d + '" fill="url(#mkHi)"/></svg>'; }
+    const r = Mark.RING[k], L = 2 * Math.PI * r, on = L * Mark.sweep(k, c ? Mark.level(c) : 10) / 360;
+    return VB + '<circle cx="50" cy="50" r="' + r + '" stroke-width="' + Mark.W + '" transform="rotate(-90 50 50)"' + (c ? ' stroke-dasharray="' + on.toFixed(1) + ' ' + (L * 2).toFixed(0) + '" data-n="' + on.toFixed(1) + '"' : '') + '/></svg>';
+  }
+  const layer = (look, k, c) => '<b style="--c:' + c + '">' + body(look, k, c) + '</b>';
   // x — день (или {food, sport, rest}), cls — вид: mini — в плашке и настройках, big — приветствие и окно серии
   function html(x, cls) {
-    const h = Core.halves(x);
-    const half = (k, c, ic) => '<i class="oh ' + k + (c ? ' on' : '') + '" data-c="' + c + '">' + icon(ic) + (c ? layer(c) : '') + '</i>';
-    return '<span class="orb' + (cls ? ' ' + cls : '') + '" style="--l:' + (h.l || 'transparent') + ';--r:' + (h.r || 'transparent') + '"><u></u>' + half('l', h.l, 'food') + half('r', h.r, 'sport') + '</span>';
+    const h = Core.halves(x), look = Mark.look;
+    const half = (k, c, ic) => '<i class="oh ' + k + (c ? ' on' : '') + '" data-c="' + c + '"><s>' + body(look, k, '') + '</s>' + icon(ic) + (c ? layer(look, k, c) : '') + '</i>';
+    return '<span class="orb lk-' + look + (cls ? ' ' + cls : '') + '" data-look="' + look + '" style="--l:' + (h.l || 'transparent') + ';--r:' + (h.r || 'transparent') + '"><u></u>' + half('l', h.l, 'food') + half('r', h.r, 'sport') + '</span>';
   }
-  const say = (x) => 'Кружок дня: питание — ' + (x.food || 'нет оценки') + ', спорт — ' + (x.rest ? 'день отдыха' : x.sport || 'нет оценки');
+  const say = (x) => 'День: питание — ' + (x.food || 'нет оценки') + ', спорт — ' + (x.rest ? 'день отдыха' : x.sport || 'нет оценки');
 
   // ---------- движение ----------
   let run = null, runEl = null; // одно движение за раз: новое начинается с того места, где застало прежнее
@@ -1320,14 +1434,16 @@ const Orb = (() => {
     move(el, frames, { duration });
   }
 
-  // капля цвета летит от плашки к половинке по дуге; возвращает, через сколько мс долетит (0 — лететь некуда)
+  // куда падает капля: у цветка и сердечка — в середину, у колец — в начало кольца
+  const AIM = { rings: { l: 0.1, r: 0.285 }, heart: { l: 0.5, r: 0.5 }, flower: { l: 0.5, r: 0.5 } };
+  // капля цвета летит от плашки к знаку по дуге; возвращает, через сколько мс долетит (0 — лететь некуда)
   const inView = (r, top) => r.width > 0 && r.top >= top && r.bottom <= window.innerHeight - 40;
-  function fly(from, half, c) {
+  function fly(from, el, k, c) {
     const layerEl = $('#sparks');
     if (!from || !layerEl) return 0;
-    const a = from.getBoundingClientRect(), b = half.getBoundingClientRect();
+    const a = from.getBoundingClientRect(), b = el.getBoundingClientRect();
     if (!inView(a, 0) || !inView(b, 30)) return 0;
-    const x = a.left + a.width / 2, y = a.top + a.height / 2, dx = b.left + b.width / 2 - x, dy = b.top + b.height * 0.6 - y;
+    const x = a.left + a.width / 2, y = a.top + a.height / 2, dx = b.left + b.width / 2 - x, dy = b.top + b.height * AIM[el.dataset.look][k] - y;
     const ms = Math.round(Math.min(520, 300 + Math.hypot(dx, dy) * 0.32));
     const p = document.createElement('i');
     p.className = 'dropf';
@@ -1340,36 +1456,57 @@ const Orb = (() => {
     v.onfinish = v.oncancel = () => p.remove();
     return ms - 30;
   }
-  const RISE = 'translate3d(0,114%,0)';
-  function rise(b, delay) {
-    const o = { duration: 640, delay: delay || 0, fill: 'backwards' };
-    b.firstElementChild.animate([{ transform: 'translate3d(-50%,0,0)' }, { transform: 'none' }], o);
-    return b.animate([{ transform: RISE }, { transform: 'none' }], Object.assign({ easing: 'cubic-bezier(.35, .55, .3, 1)' }, o));
+  const go = (n, frames, duration, delay, easing) => n.animate(frames, { duration, delay: delay || 0, easing, fill: 'backwards' });
+  const SPRING = 'cubic-bezier(.3, 1.45, .5, 1)';
+  // часть раскрывается; возвращает последнее движение
+  function rise(look, k, b, delay) {
+    if (look === 'flower' && k === 'l') { // лепестки — по кругу, один за другим
+      let last;
+      for (const p of $$('.ptl', b)) {
+        const a = parseFloat(p.style.getPropertyValue('--a')), x = go(p, [{ transform: 'rotate(' + (a - 70) + 'deg) scale(.08)', opacity: 0 }, { opacity: 1, offset: 0.3 }, { transform: 'rotate(' + a + 'deg) scale(1)', opacity: 1 }], 620, (delay || 0) + a / 45 * 42, SPRING);
+        if (a === 315) last = x;
+      }
+      return last;
+    }
+    if (look === 'rings') {
+      const r = $('circle', b), n = +r.dataset.n;
+      return go(r, [{ strokeDashoffset: n, opacity: 0 }, { strokeDashoffset: n * 0.96, opacity: 1, offset: 0.06 }, { strokeDashoffset: 0, opacity: 1 }], 820, delay, 'cubic-bezier(.35, .1, .2, 1)');
+    }
+    return go(b.firstElementChild, [{ transform: 'scale(.1)', opacity: 0 }, { opacity: 1, offset: 0.3 }, { transform: 'none', opacity: 1 }], k === 'l' ? 620 : 520, delay, SPRING);
   }
-  // привести кружок к оценкам дня. o: from — откуда летит капля, soft — без прыжка (низкая оценка). Возвращает, когда долетит (мс)
+  // часть закрывается и исчезает
+  function fold(look, k, b, delay) {
+    const o = (d) => ({ duration: 300, delay: (delay || 0) + d, easing: 'cubic-bezier(.5, 0, .8, .5)', fill: 'forwards' });
+    let a;
+    if (look === 'flower' && k === 'l') {
+      for (const p of $$('.ptl', b)) {
+        const g = parseFloat(p.style.getPropertyValue('--a')), x = p.animate([{ transform: 'rotate(' + g + 'deg) scale(1)', opacity: 1 }, { transform: 'rotate(' + (g + 50) + 'deg) scale(.1)', opacity: 0 }], o(g / 45 * 18));
+        if (g === 315) a = x;
+      }
+    } else if (look === 'rings') { const r = $('circle', b); a = r.animate([{ strokeDashoffset: 0, opacity: 1 }, { strokeDashoffset: +r.dataset.n * 0.9, opacity: 0 }], o(0)); }
+    else a = b.firstElementChild.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(.1)', opacity: 0 }], o(0));
+    a.onfinish = a.oncancel = () => b.remove();
+  }
+  // привести знак к оценкам дня. o: from — откуда летит капля, soft — без прыжка (низкая оценка). Возвращает, когда долетит (мс)
   function set(el, x, o) {
     if (!el) return 0;
     o = o || {};
-    const h = Core.halves(x), quick = calm(el);
+    const h = Core.halves(x), quick = calm(el), look = el.dataset.look;
     let wait = 0, up = false;
     for (const [k, c] of [['l', h.l], ['r', h.r]]) {
       const i = $('.oh.' + k, el);
       if (i.dataset.c === c) continue;
       i.dataset.c = c;
-      if (c && !quick) wait = fly(o.from, i, c);
-      i.style.setProperty('--w', c && !quick ? wait + 260 + 'ms' : '0s'); // блик загорается вместе с цветом, а не раньше
+      if (c && !quick) wait = fly(o.from, el, k, c);
       i.classList.toggle('on', !!c);
       const old = $$('b', i), glow = () => el.style.setProperty('--' + k, i.dataset.c || 'transparent');
-      if (quick) { old.forEach((b) => b.remove()); if (c) i.insertAdjacentHTML('beforeend', layer(c)); glow(); continue; }
-      if (!c) { // оценку сняли — цвет уходит вниз
-        glow();
-        for (const b of old) { const a = b.animate([{ transform: 'none' }, { transform: RISE }], { duration: 340, easing: 'cubic-bezier(.5, 0, .8, .5)', fill: 'forwards' }); a.onfinish = a.oncancel = () => b.remove(); }
-        continue;
-      }
+      if (quick) { old.forEach((b) => b.remove()); if (c) i.insertAdjacentHTML('beforeend', layer(look, k, c)); glow(); continue; }
+      if (!c) { glow(); old.forEach((b) => fold(look, k, b)); continue; } // оценку сняли
       up = true;
-      i.insertAdjacentHTML('beforeend', layer(c));
-      const a = rise(i.lastElementChild, wait);
-      a.onfinish = () => old.forEach((b) => b.remove());
+      i.insertAdjacentHTML('beforeend', layer(look, k, c));
+      const a = rise(look, k, i.lastElementChild, wait);
+      if (look === 'rings') old.forEach((b) => fold(look, k, b, wait)); // новое кольцо бывает короче прежнего
+      else a.onfinish = () => old.forEach((b) => b.remove());
       setTimeout(glow, wait + 200);
     }
     if (up) {
@@ -1378,15 +1515,15 @@ const Orb = (() => {
     }
     return wait;
   }
-  // наполнить заново: приложение открыли, приветствие, плашка сверху. only — одна половинка (l или r)
+  // раскрыть заново: приложение открыли, приветствие, плашка сверху. only — одна часть (l или r)
   function refill(el, delay, only) {
     if (!el || calm(el)) return;
-    ['l', 'r'].forEach((k, n) => { if (only && only !== k) return; const b = $('.oh.' + k + ' b:last-of-type', el); if (b) rise(b, (delay || 0) + (only ? 0 : n * 180)); });
+    ['l', 'r'].forEach((k, n) => { if (only && only !== k) return; const b = $('.oh.' + k + ' b:last-of-type', el); if (b) rise(el.dataset.look, k, b, (delay || 0) + (only ? 0 : n * 260)); });
   }
-  // середина половинки (l, r) или всего кружка на экране; null — не видно
-  function spot(el, k) {
+  // середина знака на экране; null — не видно
+  function spot(el) {
     if (!el) return null;
-    const r = (k ? $('.oh.' + k, el) : el).getBoundingClientRect();
+    const r = el.getBoundingClientRect();
     return inView(r, 30) ? [r.left + r.width / 2, r.top + r.height / 2] : null;
   }
   return { html, say, set, react, refill, spot, get el() { return $('#tswipe .orb'); }, get moving() { return !!run && run.playState === 'running'; }, kinds: Object.keys(MOVES) };
@@ -1551,7 +1688,11 @@ function removeGroup(id) {
   });
 }
 function setCheer(on) {
-  mutate((doc) => { doc.set = { cheer: on ? 1 : 0, u: Core.stamp(doc.set.u, Date.now()) }; });
+  mutate((doc) => { doc.set = Object.assign({}, doc.set, { cheer: on ? 1 : 0, u: Core.stamp(doc.set.u, Date.now()) }); });
+}
+// вид дня: flower, rings или heart (21-mark)
+function setLook(look) {
+  mutate((doc) => { doc.set = Object.assign({}, doc.set, { look, u: Core.stamp(doc.set.u, Date.now()) }); });
 }
 
 // ---------- фразы без повторов ----------
@@ -1767,9 +1908,9 @@ const VIEW = { tday: '', month: '' }; // tday — день, открытый в 
 const SCREENS = {};  // имя вкладки → функция, которая возвращает разметку экрана
 const ACT = {};      // имя действия (data-a) → обработчик
 const AFTER = [];    // что сделать сразу после перерисовки экрана
-const TABS = [['today', 'Сегодня', 'today'], ['cal', 'Календарь', 'calendar'], ['set', 'Настройки', 'gear']];
+const TABS = [['today', 'Сегодня', 'flower'], ['cal', 'Календарь', 'calendar'], ['set', 'Настройки', 'gear']];
 let TOUCHED = 0;     // когда последний раз касались экрана (для самообновления)
-// экран две минуты не трогали — звёзды, облака и кружок замирают: батарея (стили — .zz)
+// экран две минуты не трогали — звёзды, облака и знак дня замирают: батарея (стили — .zz)
 const REST_MS = 120000;
 const restOff = () => document.body.classList.remove('zz');
 setInterval(() => { if (Date.now() - TOUCHED > REST_MS) document.body.classList.add('zz'); }, 10000);
@@ -1780,6 +1921,7 @@ function render() {
   noteFlush(); // дописанное в заметке — сначала сохранить
   if (DRAWN && DRAWN !== todayStr()) SAY = null; // наступил новый день — вчерашняя фраза больше не к месту
   DRAWN = todayStr();
+  document.documentElement.dataset.look = Mark.look;
   if (VIEW.tday === DRAWN) VIEW.tday = '';
   if (!started()) {
     tabs.hidden = true;
@@ -1794,6 +1936,10 @@ function render() {
   tabs.hidden = false;
   if (!tabs.firstChild) {
     tabs.innerHTML = TABS.map((t) => '<button type="button" class="tab" data-a="tab" data-id="' + t[0] + '">' + icon(t[2]) + '<span>' + t[1] + '</span></button>').join('');
+  }
+  if (tabs.dataset.look !== Mark.look) { // значок «Сегодня» — в выбранном виде дня
+    tabs.dataset.look = Mark.look;
+    $('.ic', tabs).outerHTML = icon(MARK_ICON[Mark.look]);
   }
   for (const b of tabs.children) {
     const on = b.dataset.id === TAB;
@@ -2176,7 +2322,7 @@ function sheetKeep() {
 window.appBusy = () => SHEETS.length > 0 || !!document.querySelector('.mile');
 
 /* ===== js/50-today.js ===== */
-// Экран «Сегодня» — любой день: неделя сверху, кружок дня с фразой, две оценки, факторы дня и заметка.
+// Экран «Сегодня» — любой день: неделя сверху, большой знак дня с фразой, две оценки, факторы дня и заметка.
 // Каждое касание сохраняется сразу. Свайп влево-вправо листает дни, свайп по неделе — недели.
 const shownDay = () => VIEW.tday || DRAWN || todayStr();
 let SAY = null; // фраза, сказанная в ответ на оценку, заметку или фактор: {d, text}
@@ -2196,18 +2342,13 @@ function dayEyebrow(d, today) {
   const n = Core.diff(d, today), wd = cap(Core.WD_FULL[Core.weekday(d)]);
   return n >= -1 && n <= 1 ? wd + ' · ' + Core.dayMonth(d) : wd;
 }
-// кружок дня: левая половинка — питание, правая — спорт
-function discHtml(x, cls) {
-  const h = Core.halves(x);
-  return '<i class="disc' + (cls ? ' ' + cls : '') + '"><i' + (h.l ? ' style="background:' + h.l + '"' : '') + '></i><i' + (h.r ? ' style="background:' + h.r + '"' : '') + '></i></i>';
-}
 function weekHtml(d, today) {
   const st = Core.weekStart(d);
   let h = '<div class="week" id="week">';
   for (let i = 0; i < 7; i++) {
     const x = Core.addDays(st, i);
     h += '<button type="button" class="wd' + (x === today ? ' now' : '') + (x === d ? ' sel' : '') + (x > today ? ' fut' : '') + '" data-a="t-day" data-d="' + x + '" aria-label="' + Core.dayMonth(x) + '"'
-      + (x === d ? ' aria-current="date"' : '') + '><span>' + Core.WD_SHORT[i] + '</span><b>' + +x.slice(8) + '</b>' + discHtml(DOC.days[x], x > today ? 'fut' : '') + '</button>';
+      + (x === d ? ' aria-current="date"' : '') + '><span>' + Core.WD_SHORT[i] + '</span><b>' + +x.slice(8) + '</b>' + Mark.disc(DOC.days[x], x > today ? 'fut' : '') + '</button>';
   }
   return h + '</div>';
 }
@@ -2249,7 +2390,7 @@ function dayBody(d) {
   h += rateCard('food', x) + rateCard('sport', x) + '</div><div class="t-col">' + factorsHtml(x) + noteHtml(x) + '</div></div>';
   return h;
 }
-// что написано рядом с кружком, пока не на что отвечать
+// что написано рядом со знаком дня, пока не на что отвечать
 function sayOf(d, x) {
   const today = todayStr(), sp = x.sport > 0 || !!x.rest;
   if (d > today) return 'Этот день ещё впереди.';
@@ -2295,7 +2436,7 @@ function meterPaint(el, v) {
   el.style.setProperty('--c', Core.colorOf(v) || 'transparent');
   [...el.children].forEach((p, i) => { p.classList.toggle('on', i < v); p.classList.toggle('cur', i === v - 1); });
 }
-// обновить на месте всё, что зависит от оценок открытого дня: карточки, неделю, кружок. o — как наполнять (Orb.set); возвращает, когда долетит капля
+// обновить на месте всё, что зависит от оценок открытого дня: карточки, неделю, знак дня. o — как наполнять (Orb.set); возвращает, когда долетит капля
 function patchDay(d, o) {
   if (TAB !== 'today' || shownDay() !== d) return 0;
   const x = Core.dayOf(DOC, d), box = $('#tswipe');
@@ -2342,7 +2483,7 @@ function sayFit() {
 }
 AFTER.push(() => { if (TAB === 'today') sayFit(); });
 addEventListener('resize', () => { if (TAB === 'today') sayFit(); });
-// касание кружка — мягко пружинит, рядом — тёплое слово
+// касание знака дня — мягко пружинит, рядом — тёплое слово
 ACT.orb = () => {
   const d = shownDay();
   Orb.react(Orb.el, 'joy');
@@ -2523,8 +2664,8 @@ function nightAsk() {
 // Экран «Календарь»: один сплошной лист, прокручивается вверх и вниз, как обычная страница.
 // Лист сразу на 20 лет в обе стороны, но название и дни рисуются только у месяцев возле экрана (calFill): у остальных —
 // пустое место точной высоты. Поэтому открывается мгновенно, при прокрутке ничего не прыгает и не сбивается.
-// У каждого дня кружок из двух половинок: левая — питание, правая — спорт (сиреневая — день отдыха).
-// Два вида — «Месяц» и «Год» (год в кружках). «Выбрать фактор» подсвечивает дни, где он отмечен, остальные гаснут.
+// У каждого дня свой знак (21-mark): снаружи — питание, внутри — спорт (сиреневый — день отдыха).
+// Два вида — «Месяц» и «Год» (каждый месяц — один рисунок). «Выбрать фактор» подсвечивает дни, где он отмечен, остальные гаснут.
 // Шапка закреплена и при прокрутке не меняется. Ушли от сегодняшнего месяца — появляется «К сегодняшнему дню».
 // Касание дня открывает его в «Сегодня», касание месяца в виде «Год» — этот месяц в виде «Месяц».
 const monthStart = (ym) => ym + '-01';
@@ -2584,7 +2725,7 @@ function monthDays(ym) {
   for (let i = 0; i < len; i++) {
     const d = Core.addDays(first, i), x = DOC.days[d], fut = d > today, lv = f && x && x.f[f.id] ? x.f[f.id] : 0;
     h += '<button type="button" class="cd' + (d === today ? ' now' : '') + (d === open && d !== today ? ' sel' : '') + (fut ? ' fut' : '') + (lv ? ' hit' : '') + '" data-a="cal-day" data-d="' + d + '" aria-label="' + dayLabel(d, x) + '">'
-      + '<span class="n">' + (i + 1) + '</span>' + discHtml(x, fut ? 'fut' : '') + (lv && f.k === 'lv' ? '<em class="lvd l' + lv + '"><i></i><i></i><i></i></em>' : '') + '</button>';
+      + '<span class="n">' + (i + 1) + '</span>' + Mark.disc(x, fut ? 'fut' : '') + (lv && f.k === 'lv' ? '<em class="lvd l' + lv + '"><i></i><i></i><i></i></em>' : '') + '</button>';
   }
   return h + '</div>';
 }
@@ -2595,20 +2736,19 @@ function calYears() {
   for (let y = y0; y <= y0 + 2 * CAL_YEARS; y++) h += '<section class="cal-y w5" data-m="' + y + '-01"></section>';
   return h;
 }
-// месяцы года; день — один кружок, две половинки нарисованы фоном (в году их 365 — так втрое легче)
+// месяцы года: каждый — один рисунок (Mark.month), всегда на 6 недель — месяцы одной высоты
 function yearMonths(y) {
   const today = todayStr(), now = today.slice(0, 7), f = calFactor();
   let h = '<h2 class="cal-yh' + (y === +now.slice(0, 4) ? ' cur' : '') + '">' + y + '</h2><div class="cal-yg">';
   for (let mo = 1; mo <= 12; mo++) {
     const ym = y + '-' + String(mo).padStart(2, '0'), first = monthStart(ym), lead = Core.weekday(first), len = Core.monthLen(ym);
-    h += '<button type="button" class="ym' + (ym === now ? ' cur' : '') + '" data-a="cal-month" data-m="' + ym + '" aria-label="' + Core.MONTHS[mo - 1] + ' ' + y + '"><b>' + Core.MONTHS[mo - 1] + '</b><span class="mg">';
-    for (let i = 0; i < lead; i++) h += '<i></i>';
+    h += '<button type="button" class="ym' + (ym === now ? ' cur' : '') + '" data-a="cal-month" data-m="' + ym + '" aria-label="' + Core.MONTHS[mo - 1] + ' ' + y + '"><b>' + Core.MONTHS[mo - 1] + '</b>';
+    const days = [];
     for (let i = 0; i < len; i++) {
-      const d = Core.addDays(first, i), x = DOC.days[d], c = x ? Core.halves(x) : null;
-      h += '<i class="md' + (d === today ? ' now' : '') + (d > today ? ' fut' : '') + (f && x && x.f[f.id] ? ' hit' : '') + '"' + (c && (c.l || c.r) ? ' style="' + (c.l ? '--dl:' + c.l + ';' : '') + (c.r ? '--dr:' + c.r : '') + '"' : '') + '></i>';
+      const d = Core.addDays(first, i), x = DOC.days[d], c = Core.halves(x);
+      days.push({ i: lead + i, l: c.l, r: c.r, fut: d > today, now: d === today, hit: !!(f && x && x.f[f.id]) });
     }
-    for (let i = lead + len; i < 42; i++) h += '<i></i>'; // всегда 6 недель: месяцы одной высоты
-    h += '</span></button>';
+    h += Mark.month(days, !!f) + '</button>';
   }
   return h + '</div>';
 }
@@ -2772,7 +2912,7 @@ ACT['cal-fx-pick'] = (el) => calSetFactor(el.dataset.id === CAL.fx ? '' : el.dat
 ACT['cal-fx-x'] = () => calSetFactor('');
 
 /* ===== js/60-cheer.js ===== */
-// Поздравления и поддержка: фраза после оценки, искры из кружка дня, окно за круглую серию.
+// Поздравления и поддержка: фраза после оценки, искры из знака дня, окно за круглую серию.
 // Ненавязчиво: только за сегодня и вчера, не чаще раза в 20 секунд на одну оценку; выключается в настройках.
 const Cheer = (() => {
   const last = {};
@@ -2828,7 +2968,7 @@ const Cheer = (() => {
   }
   const centerOf = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 
-  // плашка сверху — когда кружка дня на экране не видно: фраза и маленький кружок этого же дня
+  // плашка сверху — когда знака дня на экране не видно: фраза и маленький знак этого же дня
   let islTm = 0;
   function island(text, o) {
     const el = $('#island');
@@ -2850,7 +2990,7 @@ const Cheer = (() => {
     if (el) el.classList.remove('on');
   }
 
-  // видно ли фразу рядом с кружком дня (учитываем и клавиатуру)
+  // видно ли фразу рядом со знаком дня (учитываем и клавиатуру)
   function seen() {
     const p = $('#tswipe .say'), r = p ? p.getBoundingClientRect() : null, v = window.visualViewport;
     const top = v ? v.offsetTop : 0, h = v ? v.height : window.innerHeight;
@@ -2858,7 +2998,7 @@ const Cheer = (() => {
   }
   // искры по виду ответа: heart — сердечки, joy — звёздочки, party — конфетти
   const SPARK = { heart: ['heart', 5], joy: ['spark', 9], party: ['confetti', 30] };
-  // сказать фразу: на «Сегодня», а если её не видно — плашкой сверху. o: act — как ведёт себя кружок (21-orb), k — какую половинку только что поставили
+  // сказать фразу: на «Сегодня», а если её не видно — плашкой сверху. o: act — как ведёт себя знак дня (21-orb), k — какую оценку только что поставили
   function say(text, d, o) {
     if (text) { SAY = { d, text }; sayText(text, true); }
     if (seen()) {
@@ -2891,7 +3031,7 @@ const Cheer = (() => {
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
     el.innerHTML = '<div class="mile-bg" data-a="mile-ok"></div><div class="mile-card">'
-      + (n ? '<div class="mile-days" style="--n:' + cols + '">' + days.map((x, i) => discHtml(DOC.days[x]).replace('class="disc"', 'class="disc" style="animation-delay:' + Math.round(260 + i * Math.min(150, 1500 / n)) + 'ms"')).join('') + '</div>'
+      + (n ? '<div class="mile-days" style="--n:' + cols + '">' + days.map((x, i) => Mark.disc(DOC.days[x]).replace('class="disc"', 'class="disc" style="animation-delay:' + Math.round(260 + i * Math.min(150, 1500 / n)) + 'ms"')).join('') + '</div>'
         : '<div class="mile-orb">' + Orb.html(Core.dayOf(DOC, d || shownDay()), 'big') + '</div>')
       + '<h2>' + esc(nbText(title)) + '</h2><p>' + esc(nbText(t[1])) + '</p><button type="button" class="btn pri wide" data-a="mile-ok">Ура!</button></div>';
     document.body.appendChild(el);
@@ -2917,7 +3057,7 @@ const Cheer = (() => {
     return true;
   }
 
-  // после оценки: k — food или sport, v — оценка (0, если день отдыха), el — плашка под пальцем, wait — когда до кружка долетит капля
+  // после оценки: k — food или sport, v — оценка (0, если день отдыха), el — плашка под пальцем, wait — когда до знака долетит капля
   function score(k, d, v, rest, el, first, wait) {
     if (!DOC.set.cheer) return;
     if (Core.diff(d, todayStr()) < -1) return; // старые дни заполняют молча
@@ -2931,19 +3071,19 @@ const Cheer = (() => {
     const text = phrase(kind, d !== todayStr());
     say(text, d, { k });
     if (!el || mile) return;
-    // кружок видно — искры из половинки, когда она наполнилась; нет — из-под пальца, следующим кадром: касание отвечает сразу
-    const kindOf = rest ? 'spark' : v >= 8 ? 'confetti' : v >= 5 ? 'spark' : 'heart', half = k === 'food' ? 'l' : 'r';
-    const fire = () => { const p = Orb.spot(Orb.el, half) || (el.isConnected ? centerOf(el) : null); if (p && TAB === 'today') burst(p[0], p[1], kindOf); };
-    if (Orb.spot(Orb.el, half)) setTimeout(fire, (wait || 0) + 260); else requestAnimationFrame(fire);
+    // знак дня видно — искры из него, когда он раскрылся; нет — из-под пальца, следующим кадром: касание отвечает сразу
+    const kindOf = rest ? 'spark' : v >= 8 ? 'confetti' : v >= 5 ? 'spark' : 'heart';
+    const fire = () => { const p = Orb.spot(Orb.el) || (el.isConnected ? centerOf(el) : null); if (p && TAB === 'today') burst(p[0], p[1], kindOf); };
+    if (Orb.spot(Orb.el)) setTimeout(fire, (wait || 0) + 320); else requestAnimationFrame(fire);
   }
   return { score, say, seen, busy: () => Date.now() - scoredAt < 1500, burst, island, mileShow, closeMile };
 })();
 
 /* ===== js/62-react.js ===== */
-// На что ещё отвечает приложение: заметка (по словам, см. 12-topics), факторы дня, касание кружка, долгая разлука.
+// На что ещё отвечает приложение: заметка (по словам, см. 12-topics), факторы дня, касание знака дня, долгая разлука.
 // Ненавязчиво: одно и то же подряд не повторяет, дни старше вчерашнего — молча, выключается тем же переключателем, что и поздравления.
 const React = (() => {
-  // тема: как при этом ведёт себя кружок (движения — в 21-orb): soft — мягко, heart — мягко и с сердечками, breathe — вдох и выдох,
+  // тема: как при этом ведёт себя знак дня (движения — в 21-orb): soft — мягко, heart — мягко и с сердечками, breathe — вдох и выдох,
   // shake — топнул, joy — подпрыгнул с искрами, party — с конфетти. На самое тяжёлое — только тихо
   const T = {
     dark: 'soft', loss: 'soft', kin: 'soft', hungry: 'soft', period: 'soft', over: 'heart', sick: 'soft', pain: 'soft', sad: 'heart', angry: 'shake', worry: 'breathe', nosleep: 'soft', tired: 'soft',
@@ -2962,7 +3102,7 @@ const React = (() => {
   function factor(d, f) {
     if (!can(d)) return;
     const k = Topics.of(f.name), seen = Cheer.seen();
-    if (!k) { if (seen) Orb.react(Orb.el, 'nod'); return; } // незнакомый фактор — кружок просто качнётся
+    if (!k) { if (seen) Orb.react(Orb.el, 'nod'); return; } // незнакомый фактор — знак дня просто качнётся
     if (said[k] && Date.now() - said[k] < 20000) return;
     if (!seen) { if (Date.now() - plateAt < 40000) return; plateAt = Date.now(); } // отмечает несколько подряд — плашкой не мелькаем
     answer(d, k);
@@ -2991,7 +3131,7 @@ const React = (() => {
   function noteDone(d, t) { clearTimeout(tm); tm = setTimeout(() => note(d, t, false), 420); }
 
   // ---------- приложение открыли ----------
-  // кружок наполняется цветом дня; давно не было отметок — приветливое слово (раз в день)
+  // знак дня раскрывается; давно не было отметок — приветливое слово (раз в день)
   function hello(first) {
     const d = shownDay(), today = todayStr();
     if (first) Orb.refill(Orb.el, 260);
@@ -3011,12 +3151,12 @@ const React = (() => {
 const VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '';
 
 // ---------- первый экран ----------
-const INTRO = { food: 9, sport: 0, rest: 1 }; // мятная и сиреневая половинки — как на значке
+const INTRO = { food: 9, sport: 0, rest: 1 }; // мятные лепестки и сиреневая серединка — как на значке
 SCREENS.intro = () => '<div class="intro"><button type="button" class="intro-orb" data-a="intro-orb" aria-label="Balance">' + Orb.html(INTRO, 'big') + '</button>'
   + '<h1>Привет! Это Balance</h1>'
   + '<p class="lead">Отмечай питание и спорт — по-честному и без упрёков. Каждый день — две оценки и то, что на него повлияло.</p>'
   + '<button type="button" class="btn pri wide" data-a="start">Начать</button></div>';
-// приветствие стало видно (после заставки) — кружок наполняется
+// приветствие стало видно (после заставки) — знак дня раскрывается
 function introHello() { Orb.refill($('.intro .orb'), 260); }
 ACT['intro-orb'] = (el) => Orb.react($('.orb', el), 'joy');
 ACT.start = () => {
@@ -3030,13 +3170,14 @@ ACT.start = () => {
 };
 
 // ---------- настройки ----------
+const MARK_ICON = { flower: 'flower', rings: 'rings', heart: 'heart2' };
 SCREENS.set = () => {
   const n = Core.factors(DOC).length, list = Object.keys(DOC.days).filter((d) => Core.rated(DOC.days[d])).sort(), days = list.length, last = list[days - 1];
   const row = (a, ic, title, val) => '<button type="button" class="frow" data-a="' + a + '">' + icon(ic, 'fi') + '<span class="lab">' + title + '</span><span class="val">' + (val || '') + '</span>' + icon('chevR', 'go') + '</button>';
   return '<header class="top"><div class="top-t"><h1>Настройки</h1></div></header>'
     + '<div class="set-wrap"><div class="card sum-card">' + Orb.html(last ? DOC.days[last] : null, 'mini')
-    + '<span class="sum-t"><b>' + (days ? days + ' ' + Core.plural(days, ['день', 'дня', 'дней']) : 'Пока нет отметок') + '</b><small>' + (days ? 'отмечено с ' + Core.dateText(list[0], todayStr()) : 'Поставь первую оценку — кружок наполнится') + '</small></span></div>'
-    + '<div class="card list">' + row('fx-manage', 'tag', 'Факторы', n ? String(n) : 'нет')
+    + '<span class="sum-t"><b>' + (days ? days + ' ' + Core.plural(days, ['день', 'дня', 'дней']) : 'Пока нет отметок') + '</b><small>' + (days ? 'отмечено с ' + Core.dateText(list[0], todayStr()) : Mark.info.first) + '</small></span></div>'
+    + '<div class="card list">' + row('look', MARK_ICON[Mark.look], 'Вид дня', Mark.info.name) + row('fx-manage', 'tag', 'Факторы', n ? String(n) : 'нет')
     + '<label class="frow">' + icon('heart', 'fi') + '<span class="lab">Поздравления и поддержка</span>' + fSwitch(!!DOC.set.cheer, 'data-set="cheer" aria-label="Поздравления и поддержка"') + '</label>'
     + row('how', 'info', 'Как это устроено') + '</div>'
     + '<div class="card list">' + row('save', 'save', 'Сохранить копию записей') + row('load', 'open', 'Восстановить из копии')
@@ -3084,16 +3225,38 @@ function importPreview(doc, title) {
 
 // ---------- как это устроено ----------
 ACT.how = () => {
-  const demo = (food, sport, rest) => discHtml({ food, sport, rest }, 'big');
+  const demo = (food, sport, rest) => Mark.disc({ food, sport, rest }, 'big'), M = Mark.info;
   openSheet({
     title: 'Как это устроено',
     body: () => '<div class="how">'
-      + '<div class="how-r">' + demo(9, 4, 0) + '<p><b>Кружок дня</b>Левая половинка — питание, правая — спорт. Цвет — твоя оценка.</p></div>'
+      + '<div class="how-r">' + demo(9, 4, 0) + '<p><b>' + M.title + '</b>' + M.how + '</p></div>'
       + '<div class="how-r"><span class="how-scale">' + Core.SCALE.slice(1).map((c) => '<i style="background:' + c + '"></i>').join('') + '</span><p><b>От 1 до 10</b>Чем зеленее, тем выше оценка. Оценку ставишь ты сама — как чувствуешь.</p></div>'
-      + '<div class="how-r">' + demo(7, 0, 1) + '<p><b>День отдыха</b>Сиреневая половинка. Это не плохая оценка: серию тренировок отдых не рвёт.</p></div>'
+      + '<div class="how-r">' + demo(7, 0, 1) + '<p><b>День отдыха</b>' + M.rest + ' Это не плохая оценка: серию тренировок отдых не рвёт.</p></div>'
       + '<div class="how-r"><span class="how-ic">' + icon('tag') + '</span><p><b>Факторы</b>Сон, самочувствие, стресс — всё, что считаешь важным. В календаре нажми «Выбрать фактор», и дни с ним подсветятся.</p></div>'
       + '<div class="how-r"><span class="how-ic">' + icon('save') + '</span><p><b>Твои записи</b>' + (Cloud.on ? 'Хранятся на этом устройстве. Раз в неделю копия сама сохраняется в облако; ещё её можно сохранить в файл в настройках.' : 'Хранятся только на этом устройстве. Копию можно сохранить в файл в настройках.') + '</p></div></div>',
   });
+};
+
+// ---------- вид дня ----------
+// три вида — на своих последних семи днях (нет записей — на вымышленных); касание — сразу новый вид везде
+ACT.look = () => {
+  const own = Object.keys(DOC.days).filter((d) => Core.rated(DOC.days[d])).sort().slice(-7).map((d) => DOC.days[d]);
+  const week = own.length === 7 ? own : [[8, 6], [7, 0], [9, 8], [6, 5], [8, 7], [9, 0], [10, 9]].map(([food, sport]) => ({ food, sport, rest: sport ? 0 : 1 }));
+  openSheet({
+    title: 'Вид дня',
+    live: true,
+    body: () => '<div class="looks" role="radiogroup" aria-label="Вид дня">' + Object.keys(Mark.LOOKS).map((id) => {
+      const M = Mark.LOOKS[id], on = id === Mark.look;
+      return '<button type="button" class="look' + (on ? ' on' : '') + '" data-a="look-pick" data-id="' + id + '" role="radio" aria-checked="' + on + '">'
+        + '<span class="look-h"><b>' + M.name + '</b><i class="look-r"></i></span><span class="look-w">' + week.map((x) => Mark.disc(x, '', id)).join('') + '</span><small>' + M.how + '</small></button>';
+    }).join('') + '</div>',
+    foot: () => '<button type="button" class="btn wide pri" data-a="sheet-close">Готово</button>',
+  });
+};
+ACT['look-pick'] = (el) => {
+  if (el.dataset.id === Mark.look) return;
+  setLook(el.dataset.id);
+  refresh();
 };
 
 // ---------- факторы: список ----------
@@ -3324,10 +3487,11 @@ const Splash = (() => {
   const u = (n) => 'calc(var(--u) * ' + n + ')';
   const xy = (x, y) => 'left:' + u(x) + ';top:' + u(y);
   const at = (t, kind) => (t == null ? '' : ' data-' + (kind || 'p') + '="' + t + '"');
-  // кружок дня из двух половинок: l и r — [цвет, когда закрасить] или несколько таких подряд: цвет сменяется
-  const paint = (x) => (!x ? '' : (Array.isArray(x[0]) ? x : [x]).map(([c, t], i) => '<b style="background:' + c + '"' + at(t, i ? 'ch' : 'p') + '></b>').join(''));
+  // знак дня в выбранном виде (21-mark): l — питание, r — спорт; [цвет, когда раскрасить] или несколько таких подряд: цвет сменяется
+  const sv = (k, c) => '<svg viewBox="0 0 100 100">' + Mark.part(k, c) + '</svg>';
+  const paint = (k, x) => (!x ? '' : (Array.isArray(x[0]) ? x : [x]).map(([c, t], i) => '<b' + at(t, i ? 'ch' : 'p') + '>' + sv(k, c) + '</b>').join(''));
   const day = (cx, cy, d, t, l, r) => '<div class="sp-day" style="' + xy(cx - d / 2, cy - d / 2) + ';--d:' + u(d) + '"' + at(t) + '>'
-    + '<i>' + paint(l) + '</i><i>' + paint(r) + '</i></div>';
+    + '<i>' + sv('l', '') + paint('l', l) + '</i><i>' + sv('r', '') + paint('r', r) + '</i></div>';
   // слой, который движется целиком: attr — data-beat (подпрыгнул), data-air (дышит), data-hug (придвинулся); (x, y) — вокруг какой точки
   const lay = (x, y, attr, html) => '<div class="sp-lay" style="transform-origin:' + u(x) + ' ' + u(y) + '" ' + attr + '>' + html + '</div>';
   // слова сцены: y — верх строки, t — когда появиться
@@ -3364,15 +3528,15 @@ const Splash = (() => {
 
   // ---------- сцены ----------
   const SCENES = [
-    { // 1. Две половинки: оценка питания — левая половинка, спорта — правая; цвет плашки — цвет половинки
-      name: 'Две половинки',
+    { // 1. Питание и спорт: от плашек с оценками — стрелки к знаку дня, и его части по очереди берут их цвет
+      name: 'Питание и спорт',
       html: () => day(150, 170, 112, 0.4, [C[8], 2.5], [C[6], 4.7])
         + chip(76, 42, 1.0, icon('food') + 'Питание<b class="n" style="background:' + C[8] + '">8</b>')
         + chip(224, 42, 3.2, icon('sport') + 'Спорт<b class="n" style="background:' + C[6] + '">6</b>')
         + arrows([arrow(70, 66, 114, 122, 16, C[8], 1.6, 0.8), arrow(230, 66, 186, 122, -16, C[6], 3.8, 0.8)])
         + gem('star', 52, 176, 20, 5.4, '#FFE08A') + gem('star', 250, 150, 15, 5.7, '#FFE08A') + gem('star', 242, 222, 11, 6.0, '#FFE08A'),
     },
-    { // 2. Шкала: огонёк идёт по плашкам от кораллового к мятному, и половинка кружка на каждой берёт её цвет
+    { // 2. Шкала: огонёк идёт по плашкам от кораллового к мятному, и знак дня на каждой берёт её цвет
       name: 'Шкала',
       html: () => {
         const X0 = 16, PW = 23.2, ST = 27.2, Y = 192, PH = 46;
@@ -3405,7 +3569,7 @@ const Splash = (() => {
           + gem('star', 104, 132, 14, 6.2, '#FFE08A') + gem('star', 198, 138, 18, 6.4, '#FFE08A') + gem('star', 112, 208, 12, 6.7, '#FFE08A') + gem('star', 192, 204, 10, 6.9, '#FFE08A');
       },
     },
-    { // 4. День отдыха: луна, облака, от плашки «День отдыха» стрелка — правая половинка сиреневая, и кружок засыпает
+    { // 4. День отдыха: луна, облака, от плашки «День отдыха» стрелка — внутри знак становится сиреневым и засыпает
       name: 'День отдыха',
       html: () => '<div class="sp-moon" style="' + xy(18, 8) + ';width:' + u(64) + ';height:' + u(64) + '" data-rise="0.5">' + icon('moon') + '</div>'
         + cloud(4, 74, 74, 0.9, 26) + cloud(214, 10, 60, 1.2, 20) + cloud(238, 178, 52, 1.5, -26, 0.2)
@@ -3414,7 +3578,7 @@ const Splash = (() => {
         + arrows([arrow(196, 212, 190, 178, 8, REST, 4.2, 0.6)])
         + gem('star', 96, 26, 13, 1.7, '#FFE08A') + gem('star', 196, 36, 17, 2.6, '#FFE08A') + gem('star', 52, 156, 15, 3.0, '#FFE08A') + gem('star', 262, 96, 12, 5.6, '#FFE08A') + gem('star', 34, 212, 11, 6.0, '#FFE08A') + gem('star', 270, 226, 14, 6.4, '#FFE08A'),
     },
-    { // 5. Что влияло: факторы — стрелками к кружку дня, потом он закрашивается
+    { // 5. Что влияло: факторы — стрелками к знаку дня, потом он раскрашивается
       name: 'Что влияло',
       html: () => day(150, 140, 84, 0.4, [C[5], 5.6], [C[3], 5.95])
         + chip(72, 40, 0.9, emo('🥱', 'Плохо спала'))
@@ -3422,7 +3586,7 @@ const Splash = (() => {
         + chip(150, 236, 3.9, emo('💼', 'Много работы'))
         + arrows([arrow(74, 62, 112, 110, 12, LILAC, 1.5, 0.7), arrow(238, 62, 190, 110, -12, LILAC, 3.0, 0.7), arrow(150, 214, 150, 190, 0, LILAC, 4.5, 0.6)]),
     },
-    { // 6. Один день не решает: шесть зелёных кружков придвигаются к одному коралловому, над ним — сердечко
+    { // 6. Один день не решает: шесть зелёных дней придвигаются к одному коралловому, над ним — сердечко
       name: 'Один день не решает',
       html: () => [[8, 7], [9, 8], [8, 0], [2, 1], [9, 8], [8, 9], [9, 10]].map(([f, p], i) => lay(150, 98, 'data-hug="4.0,' + (3 - i) * 7 + '"',
         day(150 + (i - 3) * 43, 98, 35, 0.3 + i * 0.06, [C[f], 0.9 + i * 0.3], [p ? C[p] : REST, 1.0 + i * 0.3]))).join('')
@@ -3489,7 +3653,7 @@ const Splash = (() => {
         + pic(76, 90, 62, 48, '<path d="M44 14h6a9 9 0 0 1 0 19h-7" fill="none" stroke="#E98AB0" stroke-width="5.500"/><path d="M4 6h42v24a15 15 0 0 1-15 15H19A15 15 0 0 1 4 30z" fill="#FF9EC4"/><path d="M4 6h10v30A15 15 0 0 1 4 30z" fill="#fff" fill-opacity=".2"/><ellipse cx="25" cy="7" rx="21" ry="5.500" fill="#FFC3DA"/><ellipse cx="25" cy="7.500" rx="17.500" ry="3.800" fill="#7A4A3E"/><path d="M25 35s-8-4.900-8-10.200a4.200 4.200 0 0 1 8-1.900 4.200 4.200 0 0 1 8 1.900C33 30.100 25 35 25 35z" fill="#fff" fill-opacity=".85"/>', at(1.2))
         + words(168, 4.4, 'Побыть с собой —<br>важное дело'),
     },
-    { // 11. Дышим вместе: круги и кружок дня растут на вдохе и сжимаются на выдохе
+    { // 11. Дышим вместе: круги и знак дня растут на вдохе и сжимаются на выдохе
       name: 'Дышим вместе',
       html: () => [108, 88, 68].map((R, i) => '<div class="sp-air" style="' + xy(150 - R, 142 - R) + ';width:' + u(R * 2) + ';height:' + u(R * 2) + '" data-p="' + (0.4 + i * 0.4) + '"><i data-air="' + (0.21 - i * 0.07).toFixed(2) + '"></i></div>').join('')
         + '<div class="sp-word" style="' + xy(0, -4) + '" data-show="2.5,3.95,5.9,7.35">вдох</div><div class="sp-word" style="' + xy(0, -4) + '" data-show="4.2,5.6,7.6,8.7">выдох</div><div class="sp-word" style="' + xy(0, -4) + '" data-show="9">вот так</div>'
@@ -3665,7 +3829,7 @@ const Splash = (() => {
     if (q >= 1 && q <= SCENES.length) { scene = q; bag.last = q - 1; bag.left = (Array.isArray(bag.left) ? bag.left : []).filter((i) => i !== q - 1); } else scene = Core.draw(bag, SCENES.length) + 1;
     store.set('splash', bag);
     el.dataset.scene = scene;
-    document.documentElement.classList.add('splashing'); // звёзды и кружок под заставкой ждут
+    document.documentElement.classList.add('splashing'); // звёзды и знак дня под заставкой ждут
     if (still) el.classList.add('still');
     // с мышью и трекпадом — «Нажмите», на сенсорном экране — «Коснитесь»
     if (window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches) $('.sp-hint', el).textContent = 'Нажмите, чтобы начать';

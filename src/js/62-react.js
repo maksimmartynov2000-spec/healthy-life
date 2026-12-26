@@ -1,7 +1,7 @@
-// На что ещё отвечает приложение: заметка (по словам, см. 12-topics), факторы дня, касание кружка, долгая разлука.
+// На что ещё отвечает приложение: заметка (по словам, см. 12-topics), факторы дня, касание знака дня, долгая разлука.
 // Ненавязчиво: одно и то же подряд не повторяет, дни старше вчерашнего — молча, выключается тем же переключателем, что и поздравления.
 const React = (() => {
-  // тема: как при этом ведёт себя кружок (движения — в 21-orb): soft — мягко, heart — мягко и с сердечками, breathe — вдох и выдох,
+  // тема: как при этом ведёт себя знак дня (движения — в 21-orb): soft — мягко, heart — мягко и с сердечками, breathe — вдох и выдох,
   // shake — топнул, joy — подпрыгнул с искрами, party — с конфетти. На самое тяжёлое — только тихо
   const T = {
     dark: 'soft', loss: 'soft', kin: 'soft', hungry: 'soft', period: 'soft', over: 'heart', sick: 'soft', pain: 'soft', sad: 'heart', angry: 'shake', worry: 'breathe', nosleep: 'soft', tired: 'soft',
@@ -20,7 +20,7 @@ const React = (() => {
   function factor(d, f) {
     if (!can(d)) return;
     const k = Topics.of(f.name), seen = Cheer.seen();
-    if (!k) { if (seen) Orb.react(Orb.el, 'nod'); return; } // незнакомый фактор — кружок просто качнётся
+    if (!k) { if (seen) Orb.react(Orb.el, 'nod'); return; } // незнакомый фактор — знак дня просто качнётся
     if (said[k] && Date.now() - said[k] < 20000) return;
     if (!seen) { if (Date.now() - plateAt < 40000) return; plateAt = Date.now(); } // отмечает несколько подряд — плашкой не мелькаем
     answer(d, k);
@@ -49,7 +49,7 @@ const React = (() => {
   function noteDone(d, t) { clearTimeout(tm); tm = setTimeout(() => note(d, t, false), 420); }
 
   // ---------- приложение открыли ----------
-  // кружок наполняется цветом дня; давно не было отметок — приветливое слово (раз в день)
+  // знак дня раскрывается; давно не было отметок — приветливое слово (раз в день)
   function hello(first) {
     const d = shownDay(), today = todayStr();
     if (first) Orb.refill(Orb.el, 260);

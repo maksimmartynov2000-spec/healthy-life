@@ -1,4 +1,4 @@
-// Экран «Сегодня» — любой день: неделя сверху, кружок дня с фразой, две оценки, факторы дня и заметка.
+// Экран «Сегодня» — любой день: неделя сверху, большой знак дня с фразой, две оценки, факторы дня и заметка.
 // Каждое касание сохраняется сразу. Свайп влево-вправо листает дни, свайп по неделе — недели.
 const shownDay = () => VIEW.tday || DRAWN || todayStr();
 let SAY = null; // фраза, сказанная в ответ на оценку, заметку или фактор: {d, text}
@@ -18,18 +18,13 @@ function dayEyebrow(d, today) {
   const n = Core.diff(d, today), wd = cap(Core.WD_FULL[Core.weekday(d)]);
   return n >= -1 && n <= 1 ? wd + ' · ' + Core.dayMonth(d) : wd;
 }
-// кружок дня: левая половинка — питание, правая — спорт
-function discHtml(x, cls) {
-  const h = Core.halves(x);
-  return '<i class="disc' + (cls ? ' ' + cls : '') + '"><i' + (h.l ? ' style="background:' + h.l + '"' : '') + '></i><i' + (h.r ? ' style="background:' + h.r + '"' : '') + '></i></i>';
-}
 function weekHtml(d, today) {
   const st = Core.weekStart(d);
   let h = '<div class="week" id="week">';
   for (let i = 0; i < 7; i++) {
     const x = Core.addDays(st, i);
     h += '<button type="button" class="wd' + (x === today ? ' now' : '') + (x === d ? ' sel' : '') + (x > today ? ' fut' : '') + '" data-a="t-day" data-d="' + x + '" aria-label="' + Core.dayMonth(x) + '"'
-      + (x === d ? ' aria-current="date"' : '') + '><span>' + Core.WD_SHORT[i] + '</span><b>' + +x.slice(8) + '</b>' + discHtml(DOC.days[x], x > today ? 'fut' : '') + '</button>';
+      + (x === d ? ' aria-current="date"' : '') + '><span>' + Core.WD_SHORT[i] + '</span><b>' + +x.slice(8) + '</b>' + Mark.disc(DOC.days[x], x > today ? 'fut' : '') + '</button>';
   }
   return h + '</div>';
 }
@@ -71,7 +66,7 @@ function dayBody(d) {
   h += rateCard('food', x) + rateCard('sport', x) + '</div><div class="t-col">' + factorsHtml(x) + noteHtml(x) + '</div></div>';
   return h;
 }
-// что написано рядом с кружком, пока не на что отвечать
+// что написано рядом со знаком дня, пока не на что отвечать
 function sayOf(d, x) {
   const today = todayStr(), sp = x.sport > 0 || !!x.rest;
   if (d > today) return 'Этот день ещё впереди.';
@@ -117,7 +112,7 @@ function meterPaint(el, v) {
   el.style.setProperty('--c', Core.colorOf(v) || 'transparent');
   [...el.children].forEach((p, i) => { p.classList.toggle('on', i < v); p.classList.toggle('cur', i === v - 1); });
 }
-// обновить на месте всё, что зависит от оценок открытого дня: карточки, неделю, кружок. o — как наполнять (Orb.set); возвращает, когда долетит капля
+// обновить на месте всё, что зависит от оценок открытого дня: карточки, неделю, знак дня. o — как наполнять (Orb.set); возвращает, когда долетит капля
 function patchDay(d, o) {
   if (TAB !== 'today' || shownDay() !== d) return 0;
   const x = Core.dayOf(DOC, d), box = $('#tswipe');
@@ -164,7 +159,7 @@ function sayFit() {
 }
 AFTER.push(() => { if (TAB === 'today') sayFit(); });
 addEventListener('resize', () => { if (TAB === 'today') sayFit(); });
-// касание кружка — мягко пружинит, рядом — тёплое слово
+// касание знака дня — мягко пружинит, рядом — тёплое слово
 ACT.orb = () => {
   const d = shownDay();
   Orb.react(Orb.el, 'joy');

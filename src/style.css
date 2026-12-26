@@ -16,7 +16,7 @@
   --danger: #FF9A9A;
   --grad: linear-gradient(135deg, #CDB8FF 0%, #AE92FF 55%, #F7A0CB 100%);
   --ink: #1D1433;            /* тёмный текст на светлой кнопке */
-  --empty: rgba(255, 255, 255, .09);
+  --empty: rgba(255, 255, 255, .1); --empty2: rgba(255, 255, 255, .17);
   --r: 24px;
   --px: 18px;                /* поля страницы */
   --st: env(safe-area-inset-top, 0px);
@@ -83,13 +83,13 @@ h1, h2, h3, p { margin: 0; }
 .lead { font-size: 16.5px; color: var(--text2); line-height: 1.42; margin: 0 4px 16px; }
 .hint { font-size: 14px; color: var(--muted); line-height: 1.4; margin: 8px 6px 14px; }
 
-/* ---------- кружок дня: левая половинка — питание, правая — спорт ---------- */
-.disc { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 28px; height: 28px; flex: none; }
-.disc > i { display: block; background: var(--empty); }
-.disc > i:first-child { border-radius: 999px 0 0 999px; }
-.disc > i:last-child { border-radius: 0 999px 999px 0; }
-.disc.fut > i { background: rgba(255, 255, 255, .035); }
-.disc.big { width: 44px; height: 44px; gap: 3px; }
+/* ---------- знак дня: снаружи — питание, внутри — спорт (21-mark.js) ---------- */
+.disc { display: block; width: 28px; height: 28px; flex: none; }
+.disc path, .mg path, .sp-day path { fill-rule: evenodd; }
+.mk-e { fill: var(--empty); }
+.mk-e.in { fill: var(--empty2); }
+.disc.fut { --empty: rgba(255, 255, 255, .05); --empty2: rgba(255, 255, 255, .08); }
+.disc.big { width: 44px; height: 44px; }
 
 /* ---------- неделя ---------- */
 .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 14px; }
@@ -102,7 +102,7 @@ h1, h2, h3, p { margin: 0; }
 .wd.sel b { color: var(--text); }
 .wd.now.sel b { color: var(--acc); }
 
-/* ---------- кружок дня и фраза ---------- */
+/* ---------- знак дня и фраза ---------- */
 /* небо по времени суток и холмы; холмы и звёзды тянутся вбок, поэтому сцена любой ширины */
 .scene {
   --d: 142px; --s1: #2A1D61; --s2: #5A35A2; --s3: #9A5BC0; --h1: #4A2F92; --h2: #37236F;
@@ -140,30 +140,43 @@ h1, h2, h3, p { margin: 0; }
 .moon, .sun { transition: opacity .25s; }
 .scene.nomoon .moon, .scene.nomoon .sun { opacity: 0; }
 
-/* сам кружок: --d — размер, половинки со своим цветом; снизу вверх их заливает слой b с гребнем волны (21-orb.js) */
+/* сам знак дня: --d — размер; l — питание, r — спорт; s — пустая часть, b — цветной слой поверх (21-orb.js) */
 .orb-b { position: relative; z-index: 2; flex: none; width: var(--d); height: var(--d); border-radius: 50%; -webkit-touch-callout: none; animation: float 7s ease-in-out infinite; }
 @keyframes float { 0%, 100% { transform: translate3d(0, 2px, 0); } 50% { transform: translate3d(0, -3px, 0); } }
-.orb { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--d) * .048); width: var(--d); height: var(--d); transition: transform .22s cubic-bezier(.3, .8, .4, 1); }
+@keyframes sway { 0%, 100% { transform: translate3d(0, 1px, 0) rotate(-3.5deg); } 50% { transform: translate3d(0, -2px, 0) rotate(3.5deg); } }
+[data-look="flower"] .orb-b, [data-look="flower"] .intro-orb { animation: sway 9s ease-in-out infinite; }
+.orb { position: relative; display: block; width: var(--d); height: var(--d); transition: transform .22s cubic-bezier(.3, .8, .4, 1); }
 .orb-b:active .orb, .intro-orb:active .orb { transform: scale(.955); }
-.orb::before { content: ""; position: absolute; inset: calc(var(--d) * -.4); background: radial-gradient(circle calc(var(--d) * .78) at 45% 50%, var(--l) 40%, transparent), radial-gradient(circle calc(var(--d) * .78) at 55% 50%, var(--r) 40%, transparent); opacity: .24; pointer-events: none; }
-.orb > u { position: absolute; inset: 2%; border-radius: 50%; box-shadow: 0 calc(var(--d) * .07) calc(var(--d) * .17) rgba(12, 5, 40, .5); }
-.oh { position: relative; display: block; overflow: hidden; background: #3D3169; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .14); isolation: isolate; }
-.oh.l { border-radius: 100% 0 0 100% / 50% 0 0 50%; } /* половина ровного круга, а не скруглённый прямоугольник */
-.oh.r { border-radius: 0 100% 100% 0 / 0 50% 50% 0; }
-.oh .ic { position: absolute; left: 50%; top: 50%; width: calc(var(--d) * .2); height: calc(var(--d) * .2); margin: calc(var(--d) * -.1); color: #fff; opacity: .5; }
-.oh.l .ic { transform: translateX(6%); }
-.oh.r .ic { transform: translateX(-6%); }
-.oh b { position: absolute; inset: 0; background: linear-gradient(158deg, rgba(255, 255, 255, .34) 0, rgba(255, 255, 255, 0) 46%, rgba(30, 14, 70, .2) 100%), var(--c); }
-.oh.r b { background: linear-gradient(202deg, rgba(255, 255, 255, .26) 0, rgba(255, 255, 255, 0) 46%, rgba(30, 14, 70, .2) 100%), var(--c); }
-.oh b svg { position: absolute; left: 0; bottom: calc(100% - 1px); width: 200%; height: calc(var(--d) * .085); fill: var(--c); }
-.oh::after { content: ""; position: absolute; z-index: 2; left: 16%; top: 9%; width: 90%; height: 42%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0)); opacity: 0; transition: opacity .4s var(--w, 0s); }
-.oh.r::after { left: -28%; }
-.oh.l.on::after { opacity: 1; }
-.oh.r.on::after { opacity: .6; }
+.orb::before { content: ""; position: absolute; inset: calc(var(--d) * -.4); background: radial-gradient(circle calc(var(--d) * .78) at 50% 50%, var(--l) 40%, transparent), radial-gradient(circle calc(var(--d) * .6) at 50% 50%, var(--r) 30%, transparent); opacity: .2; pointer-events: none; }
+.orb > u { position: absolute; inset: 20%; border-radius: 50%; box-shadow: 0 calc(var(--d) * .1) calc(var(--d) * .26) calc(var(--d) * .1) rgba(12, 5, 40, .34); }
+.oh, .oh s, .oh b { position: absolute; inset: 0; display: block; text-decoration: none; }
+.oh s { --c: #7365B8; }
+.oh.r s { --c: #453A78; }
+.oh.r s .co { background: radial-gradient(circle at 36% 28%, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 55%), var(--c); }
+.oh svg:not(.ic) { display: block; width: 100%; height: 100%; }
+.oh .ic { position: absolute; left: var(--x, 50%); top: var(--y, 50%); width: calc(var(--d) * var(--k, .16)); height: calc(var(--d) * var(--k, .16)); transform: translate(-50%, -50%); color: #fff; opacity: .8; }
+.oh.on .ic { visibility: hidden; }
+/* цветок: лепесток — капля с основанием в середине цветка */
+.ptl { position: absolute; left: 32.5%; bottom: 50%; width: 35%; height: 48.500%; border-radius: 50% 50% 50% 50% / 36% 36% 64% 64%; transform-origin: 50% 100%; transform: rotate(var(--a)); background: linear-gradient(0deg, rgba(24, 10, 66, .5) 26%, rgba(24, 10, 66, .12) 58%, rgba(255, 255, 255, .2) 100%), var(--c); box-shadow: 0 0 calc(var(--d) * .02) rgba(24, 10, 66, .35); }
+s > .ptl { background: linear-gradient(0deg, rgba(24, 10, 66, .45) 26%, rgba(24, 10, 66, .1) 60%, rgba(255, 255, 255, .1) 100%), var(--c); }
+.co { position: absolute; inset: 33%; border-radius: 50%; background: radial-gradient(circle at 36% 28%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 52%), radial-gradient(circle at 50% 50%, rgba(30, 14, 70, 0) 52%, rgba(30, 14, 70, .28) 100%), var(--c); box-shadow: 0 calc(var(--d) * .012) calc(var(--d) * .05) rgba(18, 6, 54, .55); }
+.lk-flower .oh.l { --y: 17%; --k: .15; }
+.lk-flower .oh.r { --k: .19; }
+/* кольца */
+.oh circle { fill: none; stroke: var(--c); stroke-linecap: round; }
+.lk-rings .oh.l { --y: 10%; --k: .095; }
+.lk-rings .oh.r { --y: 28.500%; --k: .095; }
+.lk-rings .oh s { --c: #3D3169; }
+.lk-rings .oh.r s { --c: #55488A; }
+.lk-rings .oh .ic { opacity: .85; }
+.lk-rings.orb > u { inset: 8%; }
+/* сердечко */
+.lk-heart .oh.l { --x: 25%; --y: 32%; --k: .15; }
+.lk-heart .oh.r { --y: 47%; --k: .17; }
 .orb.mini { --d: 46px; }
-.orb.mini > u, .orb.mini::before { display: none; }
+.orb.mini > u, .orb.mini::before, .orb.mini .ic { display: none; }
 .orb.big { --d: 176px; }
-/* капля цвета: летит от плашки к кружку */
+/* капля летит от плашки с оценкой к знаку дня: сдвиг вбок — у наружного слоя, вверх — у внутреннего */
 .dropf, .dropf b { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; }
 .dropf b { left: 13px; top: 13px; border-radius: 50%; box-shadow: 0 0 18px rgba(255, 255, 255, .45); }
 .swipe.fut .scene { min-height: 216px; }
@@ -375,7 +388,7 @@ button.frow:active { background: var(--card2); }
 .cd.now .n { background: var(--acc); color: var(--ink); font-weight: 800; opacity: 1; }
 .cd.sel { background: var(--card); }
 .cd:active { background: var(--card); }
-.cal.hl .cd:not(.hit), .cal.hl .md:not(.hit) { opacity: .2; }
+.cal.hl .cd:not(.hit) { opacity: .2; }
 .cal.hl .cd.hit .disc { border-radius: 50%; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px #fff; }
 .lvd { position: absolute; bottom: 1px; left: 0; right: 0; display: flex; justify-content: center; gap: 3px; }
 .lvd i { width: 4px; height: 4px; border-radius: 50%; background: rgba(255, 255, 255, .22); }
@@ -386,12 +399,11 @@ button.frow:active { background: var(--card2); }
 .ym { display: flex; flex-direction: column; justify-content: flex-start; align-self: start; padding: 8px 4px 8px; border-radius: 16px; min-width: 0; min-height: 44px; }
 .ym:active { background: var(--card); }
 .ym b { display: block; font-size: 15px; font-weight: 750; padding: 0 1px 6px; color: var(--text); }
-.mg { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.mg > i { display: block; aspect-ratio: 1; min-width: 0; }
-.md { border-radius: 50%; background: linear-gradient(90deg, var(--dl, var(--empty)) calc(50% - .5px), transparent calc(50% - .5px) calc(50% + .5px), var(--dr, var(--empty)) calc(50% + .5px)); }
-.md.fut { --empty: rgba(255, 255, 255, .035); }
-.md.now { box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 3px var(--acc); }
-.cal.hl .md.hit { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2.5px #fff; }
+.mg { display: block; width: 100%; height: auto; margin: 0 -1px; }
+.mg .dim { opacity: .2; }
+.mk-e.fut { fill: rgba(255, 255, 255, .045); }
+.mg circle { fill: none; stroke-width: 13; stroke: var(--acc); }
+.mg .hit { stroke: #fff; stroke-width: 11; }
 /* месяц, у которого дни ещё не нарисованы: точная высота посчитана в calHeights */
 .cal-m:not(.ok).w4 { height: var(--h4); }
 .cal-m:not(.ok).w5, .cal-y:not(.ok) { height: var(--h5); }
@@ -399,6 +411,17 @@ button.frow:active { background: var(--card2); }
 
 /* ---------- настройки и первый экран ---------- */
 .set-wrap { max-width: 560px; }
+/* вид дня: три плашки, на каждой — неделя */
+.looks { display: grid; gap: 10px; }
+.look { display: block; width: 100%; padding: 14px 16px 13px; border-radius: 22px; background: var(--card2); text-align: left; transition: transform .16s; }
+.look:active { transform: scale(.985); }
+.look.on { box-shadow: inset 0 0 0 2px var(--acc); }
+.look-h { display: flex; align-items: center; justify-content: space-between; font-size: 17px; }
+.look-r { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .28); }
+.look.on .look-r { box-shadow: inset 0 0 0 7.500px var(--acc); }
+.look-w { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 11px 0 10px; }
+.look-w .disc { width: 100%; max-width: 44px; height: auto; aspect-ratio: 1; margin: 0 auto; }
+.look small { display: block; font-size: 14px; line-height: 1.35; color: var(--text2); }
 .sum-card { display: flex; align-items: center; gap: 16px; width: 100%; padding: 16px 18px; margin-bottom: 14px; background: radial-gradient(130% 160% at 10% 0%, #41327A 0%, #2A2052 50%, #231D35 100%); }
 .sum-card .orb { --d: 54px; flex: none; }
 .sum-t { min-width: 0; }
@@ -427,7 +450,7 @@ body[data-tab="intro"] { background: radial-gradient(120% 70% at 50% 0%, #33275F
 .mile.on .mile-card { opacity: 1; transform: none; }
 .mile-orb { display: grid; place-items: center; padding: 34px 0 34px; }
 .mile-orb .orb { --d: 148px; }
-/* дни серии: кружки появляются один за другим */
+/* дни серии: дни появляются один за другим */
 .mile-days { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 7px; width: min(100%, var(--n) * 48px); margin: 18px auto 20px; }
 .mile-days .disc { width: 100%; height: auto; aspect-ratio: 1; animation: daypop .46s cubic-bezier(.3, 1.6, .5, 1) both; }
 @keyframes daypop { from { opacity: 0; transform: scale(.3); } }
@@ -546,14 +569,10 @@ html.nosplash #splash { display: none; }
   .sp-bar { width: 200px; height: 6px; margin-top: 24px; }
   .sp-hint { font-size: 18px; bottom: calc(var(--sb) + 30px); }
 }
-/* кружок дня: две половинки, пустые — как в календаре */
-.sp-day { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--d) * .065); width: var(--d); height: var(--d); }
-.sp-day > i { position: relative; display: block; background: rgba(255, 255, 255, .11); }
-.sp-day > i:first-child { border-radius: 100% 0 0 100% / 50% 0 0 50%; }
-.sp-day > i:last-child { border-radius: 0 100% 100% 0 / 0 50% 50% 0; }
-.sp-day b { position: absolute; inset: 0; border-radius: inherit; }
-.sp-day > i:first-child b { transform-origin: 100% 50%; }
-.sp-day > i:last-child b { transform-origin: 0 50%; }
+/* знак дня: пустой, цветные части — слоями поверх */
+.sp-day { width: var(--d); height: var(--d); }
+.sp-day > i, .sp-day b { position: absolute; inset: 0; display: block; }
+.sp-day svg { display: block; width: 100%; height: 100%; }
 .sp-at { width: max-content; transform: translate(-50%, -50%); }
 .sp-chip { display: flex; align-items: center; gap: calc(var(--u) * 7); height: calc(var(--u) * 38); padding: 0 calc(var(--u) * 14); border-radius: 99px; background: #3A3160; color: var(--text); font-size: calc(var(--u) * 15.5); font-weight: 650; white-space: nowrap; box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 18) rgba(8, 4, 22, .35); }
 .sp-chip .ic { width: calc(var(--u) * 19); height: calc(var(--u) * 19); color: var(--acc); }

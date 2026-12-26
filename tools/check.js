@@ -5,7 +5,7 @@
 // Части: view — все экраны и окна на 11 размерах (нет прокрутки вбок, ничего за краем, кнопки не меньше 44 px, поля
 //   не мельче 16 px, текст не мельче 12 px и не обрезан, окно целиком на экране);
 //   scenes — сценарии касаниями, их тоже можно по одному: day, swipe, night, cal, set, copy, streak, reduced, desk,
-//   rotate, midnight, many; edges — редкие случаи; orb — кружок дня: наполняется, пружинит,
+//   rotate, midnight, many; edges — редкие случаи; orb — знак дня: раскрывается, пружинит,
 //   замирает; react — ответы на заметку, факторы, касание и время суток; first — первые кадры;
 //   sview — последний кадр всех сцен заставки на всех экранах (size= тоже годится), splash — заставка по секундам
 //   (отдельно от тяжёлых частей: в ней важно время); cloud — копия в облаке; upd — обновление в фоне и работа без интернета.
@@ -135,7 +135,7 @@ async function open(size, o) {
       for (let i = 1; i <= steps; i++) { await T.touch('touchMove', x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps); await page.waitForTimeout(16); }
       await T.touch('touchEnd');
     },
-    // листнуть день: палец идёт по сцене с кружком (dir 1 — следующий день, −1 — предыдущий)
+    // листнуть день: палец идёт по сцене с знаком дня (dir 1 — следующий день, −1 — предыдущий)
     flick: async (dir, steps) => {
       const b = await page.locator('#tswipe .scene').boundingBox(), y = b.y + b.height / 2, x1 = w * (dir > 0 ? 0.78 : 0.28), x2 = w * (dir > 0 ? 0.25 : 0.8);
       await T.swipe(x1, y, x2, y + 4, steps);
@@ -277,6 +277,23 @@ async function look(T, name, opt) {
   ok(!bad.length, 'вид ' + name, bad.join('; '));
   await T.shot(name);
 }
+// вид «Год»: у каждого дня нарисованных лет обе части — на своём месте и своего цвета
+function yearProbe() {
+  const today = todayStr(), look = Mark.look, bad = [];
+  let n = 0;
+  for (const b of document.querySelectorAll('.cal-y.ok .ym')) {
+    const by = {};
+    for (const p of b.querySelectorAll('.mg path')) { const key = p.getAttribute('fill') || ''; by[key] = (by[key] || '') + p.getAttribute('d'); }
+    const first = b.dataset.m + '-01', lead = Core.weekday(first);
+    for (let i = 0; i < Core.monthLen(b.dataset.m); i++) {
+      const d = Core.addDays(first, i), h = Core.halves(DOC.days[d]), x = 50 + (lead + i) % 7 * 120, y = 50 + Math.floor((lead + i) / 7) * 120;
+      n++;
+      for (const [k, c] of [['l', h.l], ['r', h.r]]) if (!(by[c] || '').includes(Mark.path(Mark.shape(look, k, c), x, y))) bad.push(d + ' ' + k);
+      if (d === today && !b.querySelector('circle')) bad.push('сегодня не обведено');
+    }
+  }
+  return n < 365 ? 'дней всего ' + n : bad.slice(0, 5).join(', ');
+}
 // внизу страницы последнее не спрятано под меню
 async function bottomFree(T, name) {
   const r = await T.page.evaluate(async () => {
@@ -320,11 +337,11 @@ async function viewAll() {
     eq((await T.day(TODAY)).food, 9, nm + ': оценка поставлена');
     await P.evaluate(() => window.scrollTo(0, 0));
     await L(T, '11-today-rated');
-    // самая длинная фраза — рядом с кружком и в плашке сверху
+    // самая длинная фраза — рядом с знаком дня и в плашке сверху
     await P.evaluate(() => { sayText('Не переживай: чтобы набрать 1 кг, нужно съесть примерно 7700 ккал сверх нормы. Один день так не умеет.', true); });
     await L(T, '12-today-long');
     const sc = await P.evaluate(() => { const s = document.querySelector('#tswipe .scene'), b = s.querySelector('.say').getBoundingClientRect(), r = s.getBoundingClientRect(), o = s.querySelector('.orb').getBoundingClientRect(); return { h: s.offsetHeight, clear: b.left >= o.right + 4 && o.top >= r.top + 4 && o.bottom <= r.bottom - 4, min: parseFloat(getComputedStyle(s).minHeight), in: b.top >= r.top && b.bottom <= r.bottom + 1 && b.right <= r.right }; });
-    ok(sc.h <= sc.min + 1 && sc.in && sc.clear, nm + ': длинная фраза не растягивает сцену, помещается в ней и не задевает кружок', JSON.stringify(sc));
+    ok(sc.h <= sc.min + 1 && sc.in && sc.clear, nm + ': длинная фраза не растягивает сцену, помещается в ней и не задевает знак дня', JSON.stringify(sc));
     await P.evaluate(() => { Cheer.island('Если завтра весы покажут больше — это вода: каждый грамм запасённых углеводов держит около 3 г воды.', { act: 'heart' }); });
     await L(T, '13-island');
     await P.evaluate(() => { document.querySelector('#island').click(); });
@@ -396,6 +413,22 @@ async function viewAll() {
     await L(T, '42-how');
     await P.evaluate(() => closeSheet());
     await P.waitForTimeout(380);
+    // вид дня: окно и главные экраны в двух других видах
+    await T.tap('[data-a="look"]');
+    await L(T, '43-look');
+    for (const lk of ['rings', 'heart']) {
+      await T.tap('.sheet [data-a="look-pick"][data-id="' + lk + '"]');
+      await L(T, '43-look-' + lk);
+      await P.evaluate(() => closeSheet()); await P.waitForTimeout(380);
+      await L(T, '44-' + lk + '-settings');
+      await T.tap('.tab[data-id="today"]'); await L(T, '44-' + lk + '-today');
+      await T.tap('.tab[data-id="cal"]'); await L(T, '44-' + lk + '-month');
+      await T.tap('[data-a="cal-mode"][data-id="y"]'); await L(T, '44-' + lk + '-year');
+      await T.tap('[data-a="cal-mode"][data-id="m"]');
+      await T.tap('.tab[data-id="set"]'); await T.tap('[data-a="look"]'); await P.waitForTimeout(380);
+    }
+    await T.tap('.sheet [data-a="look-pick"][data-id="flower"]');
+    await T.tap('.sheet-f [data-a="sheet-close"]'); await P.waitForTimeout(380);
     // копия в облаке: не подключена, ошибка ключа, подключена, ключ перестал работать
     await T.tap('[data-a="cloud"]');
     await L(T, '45-cloud-off');
@@ -449,7 +482,7 @@ async function scenarios() {
   ok(inSet(await T.say(), 'foodHi'), 'после высокой оценки — поздравление', await T.say());
   eq(await T.text('#rate-food .rate-v b'), '9', 'оценка видна на карточке');
   eq(await P.locator('#rate-food .pl.on').count(), 9, 'шкала закрашена до 9');
-  ok(await P.evaluate(() => !!document.querySelector('#week .wd.sel .disc i').style.background), 'левая половинка кружка недели закрасилась');
+  ok(await P.evaluate(() => { const d = document.querySelector('#week .wd.sel .disc'); return d.dataset.l === Core.colorOf(9) && !d.dataset.r && !!d.querySelector('path[fill="' + Core.colorOf(9) + '"]'); }), 'в неделе у цветка закрасились лепестки');
   await P.waitForSelector('.mile.on', { timeout: 2500 }).catch(() => {});
   ok(await P.isVisible('.mile.on'), 'первая оценка — окно «Первая отметка»');
   await look(T, 'sc-first-mile', { wait: 700 });
@@ -486,7 +519,7 @@ async function scenarios() {
   ok(x.rest === 1 && x.sport === 0, 'день отдыха отмечен');
   eq(await T.text('#rate-sport .rate-v'), 'отдых', 'на карточке — «отдых»');
   ok(inSet(await T.say(), 'rest'), 'после дня отдыха — фраза про отдых', await T.say());
-  eq(await P.evaluate(() => getComputedStyle(document.querySelectorAll('#week .wd.sel .disc i i, #week .wd.sel .disc > i')[1]).backgroundColor), 'rgb(164, 147, 242)', 'правая половинка — цвета отдыха');
+  eq(await P.evaluate(() => getComputedStyle([...document.querySelectorAll('#week .wd.sel .disc path')].pop()).fill), 'rgb(164, 147, 242)', 'серединка — цвета отдыха');
   await P.waitForTimeout(800);
   await T.rate('sport', 6);
   x = await T.day(TODAY);
@@ -546,16 +579,16 @@ async function scenarios() {
   eq(await P.inputValue('#note'), 'Гуляла час, ужин лёгкий.', 'заметка видна после перезапуска');
   eq(await T.text('#rate-food .rate-v b'), '9', 'оценка видна после перезапуска');
   eq(await T.say(), 'День отмечен. Спасибо, что зашла!', 'день отмечен — спасибо');
-  eq(await P.evaluate(() => [...document.querySelectorAll('#tswipe .orb .oh')].map((e) => e.dataset.c)), await P.evaluate(() => [Core.colorOf(9), Core.colorOf(6)]), 'кружок дня: половинки цветами оценок');
-  // касание кружка
+  eq(await P.evaluate(() => [...document.querySelectorAll('#tswipe .orb .oh')].map((e) => e.dataset.c)), await P.evaluate(() => [Core.colorOf(9), Core.colorOf(6)]), 'цветок дня: лепестки и серединка — цветами оценок');
+  // касание знака дня
   await T.tap('#tswipe .orb-b');
-  ok(inSet(await T.say(), 'tap'), 'касание кружка — тёплое слово', await T.say());
-  // плашка сверху, когда кружка не видно
+  ok(inSet(await T.say(), 'tap'), 'касание знака дня — тёплое слово', await T.say());
+  // плашка сверху, когда знака дня не видно
   await P.evaluate(() => window.scrollTo(0, 500));
   await P.waitForTimeout(300);
   await P.evaluate(() => { Cheer.score('food', todayStr(), 3, false, null, false); });
   await P.waitForTimeout(300);
-  ok(await P.evaluate(() => document.querySelector('#island').classList.contains('on')), 'кружка не видно — фраза плашкой сверху');
+  ok(await P.evaluate(() => document.querySelector('#island').classList.contains('on')), 'знака дня не видно — фраза плашкой сверху');
   await T.close();
   }
 
@@ -576,7 +609,7 @@ async function scenarios() {
   eq(await T.text('h1.dh'), 'Завтра', 'заголовок «Завтра»');
   ok(!(await P.locator('#tswipe #rate-food').count()) && !(await P.locator('#tswipe #note').count()), 'на будущий день оценки не ставятся');
   eq(await T.say(), 'Этот день ещё впереди.', 'на будущем дне — «ещё впереди»');
-  ok(await P.evaluate(() => document.querySelectorAll('#tswipe .orb .oh').length === 2 && !document.querySelector('#tswipe .orb .oh.on')), 'кружок будущего дня пустой');
+  ok(await P.evaluate(() => document.querySelectorAll('#tswipe .orb .oh').length === 2 && !document.querySelector('#tswipe .orb .oh.on')), 'у будущего дня знак пустой');
   await look(T, 'sc-future');
   await T.tap('[data-a="t-today"]'); await P.waitForTimeout(600);
   eq(await T.shown(), TODAY, 'кнопка «Сегодня» возвращает');
@@ -677,12 +710,12 @@ async function scenarios() {
   ok(await P.evaluate(() => window.scrollY > 500), 'календарь открыт на сегодняшнем месяце, прошлое выше');
   ok(!(await P.evaluate(() => document.querySelector('.cal-back').classList.contains('on'))), 'сегодня на экране — кнопки возврата нет');
   eq(await P.evaluate(() => document.querySelectorAll('.cd.now').length), 1, 'сегодняшний день отмечен один');
-  // цвета половинок совпадают с оценками
+  // цвета знака дня совпадают с оценками
   const d19 = big.days[YDAY];
   if (d19) {
-    const col = await P.evaluate((d) => [...document.querySelectorAll('.cd[data-d="' + d + '"] .disc > i')].map((i) => i.style.background), YDAY);
-    const exp = await P.evaluate((x) => { const h = Core.halves(x); const t = document.createElement('i'); return [h.l, h.r].map((c) => { t.style.background = c; return t.style.background; }); }, d19);
-    eq(col, exp, 'кружок дня: слева цвет питания, справа — спорта или отдыха');
+    const col = await P.evaluate((d) => [...document.querySelectorAll('.cd[data-d="' + d + '"] .disc path')].map((i) => i.getAttribute('fill')), YDAY);
+    const exp = await P.evaluate((x) => { const h = Core.halves(x); return [h.l || null, h.r || null]; }, d19);
+    eq(col, exp, 'цветок в месяце: лепестки — цвет питания, серединка — спорта или отдыха');
   }
   const headH = await P.evaluate(() => document.querySelector('.cal-head').offsetHeight);
   // прокрутка: куда сдвинули, там и стоим; пустых месяцев на экране нет
@@ -706,7 +739,7 @@ async function scenarios() {
   await P.waitForTimeout(250);
   ok(await vis(), 'прокрутка вниз: дни тоже нарисованы');
   ok(await P.evaluate(() => { const b = document.querySelector('.cal-back'); return b.classList.contains('on') && b.classList.contains('up'); }), 'ушли в будущее — кнопка возврата со стрелкой вверх');
-  eq(await P.locator('.cd.fut .disc i[style]').count(), 0, 'у будущих дней кружки пустые');
+  eq(await P.locator('.cd.fut .disc path[fill]').count(), 0, 'будущие дни пустые');
   // далеко в прошлое: предел есть, ничего не ломается
   await P.evaluate(() => window.scrollTo(0, 0)); await P.waitForTimeout(300);
   ok(await P.evaluate(() => document.querySelector('.cal-m[data-m="2006-01"]').classList.contains('ok')) && await vis(), 'прыжок в самое начало — январь 2006 на месте');
@@ -736,12 +769,8 @@ async function scenarios() {
   // год
   await T.tap('[data-a="cal-mode"][data-id="y"]'); await P.waitForTimeout(450);
   ok(await P.locator('.cal-y').count() >= 2 && await P.evaluate(() => { const c = document.querySelector('.ym.cur').getBoundingClientRect(); return c.top > 0 && c.bottom <= window.innerHeight; }), 'вид «Год»: текущий месяц на экране');
-  ok(await P.locator('.md.hit').count() > 0, 'фактор подсвечен и в виде «Год»');
-  ok(await P.evaluate(() => [...document.querySelectorAll('.cal-y.ok .md')].every((m) => /gradient/.test(getComputedStyle(m).backgroundImage))), 'в виде «Год» видны и дни без оценок');
-  if (d19) {
-    const yc = await P.evaluate((n) => { const m = [...document.querySelectorAll('.ym[data-m="2026-12"] .md')][n]; return [m.style.getPropertyValue('--dl'), m.style.getPropertyValue('--dr')]; }, 18);
-    eq(yc, await P.evaluate((x) => { const h = Core.halves(x); return [h.l || '', h.r || '']; }, d19), 'в виде «Год» половинки дня — тех же цветов');
-  }
+  ok(await P.locator('.mg .hit').count() > 0 && await P.locator('.mg .dim').count() > 0, 'фактор подсвечен и в виде «Год»');
+  ok(await P.evaluate(yearProbe) === '', 'в виде «Год» нарисован каждый день, цвета — от его оценок', await P.evaluate(yearProbe));
   await T.tap('.cal-tools .x'); await P.waitForTimeout(350);
   eq(await P.locator('.cal.hl').count(), 0, 'крестик у фактора показывает все дни');
   await T.tap('.ym[data-m="2026-03"]'); await P.waitForTimeout(450);
@@ -767,6 +796,26 @@ async function scenarios() {
   await T.tap('.tab[data-id="set"]');
   await T.tap('.sw');
   eq((await T.doc()).set.cheer, 1, 'поздравления включены обратно');
+  // вид дня: меняется сразу везде, запоминается, поздравления его не сбрасывают
+  ok(/Цветок/.test(await T.text('[data-a="look"]')), 'вид дня: сначала — цветок');
+  await T.tap('[data-a="look"]'); await P.waitForTimeout(400);
+  eq(await P.locator('.sheet .look').count(), 3, 'вид дня: три на выбор');
+  eq(await P.evaluate(() => [...document.querySelectorAll('.sheet .look')].map((b) => b.querySelectorAll('.disc').length + (b.classList.contains('on') ? '*' : ''))), ['7*', '7', '7'], 'в каждом — неделя, выбранный отмечен');
+  await T.tap('.sheet .look[data-id="heart"]'); await P.waitForTimeout(150);
+  ok(await P.evaluate(() => document.querySelector('.sheet .look.on').dataset.id === 'heart' && document.documentElement.dataset.look === 'heart' && document.querySelector('.sum-card .orb').dataset.look === 'heart' && /Сердечко/.test(document.querySelector('.frow[data-a="look"]').textContent)), 'выбрала сердечко — под окном уже сердечко');
+  await T.tap('.sheet-f [data-a="sheet-close"]'); await P.waitForTimeout(400);
+  eq((await T.doc()).set.look, 'heart', 'вид дня записан');
+  await T.tap('.sw'); await T.tap('.sw');
+  eq([(await T.doc()).set.look, (await T.doc()).set.cheer], ['heart', 1], 'переключатель поздравлений вид дня не трогает');
+  await P.reload(); await P.waitForTimeout(700);
+  await T.tap('.tab[data-id="today"]');
+  ok(await P.evaluate(() => document.querySelector('#tswipe .orb').dataset.look === 'heart' && [...document.querySelectorAll('#week .disc')].every((d) => d.querySelector('path').getAttribute('d') === Mark.path(Mark.shape('heart', 'l', ''), 50, 50))), 'после перезапуска «Сегодня» и неделя — сердечками');
+  await T.tap('.tab[data-id="cal"]'); await P.waitForTimeout(300);
+  ok(await P.evaluate(() => { const D = [...document.querySelectorAll('.cd .disc')]; return D.length > 28 && D.every((d) => d.querySelector('path').getAttribute('d') === Mark.path(Mark.shape('heart', 'l', ''), 50, 50)); }), 'месяц — сердечками');
+  await T.tap('[data-a="cal-mode"][data-id="y"]'); await P.waitForTimeout(400);
+  for (const lk of ['heart', 'rings', 'flower']) { await P.evaluate((lk) => { setLook(lk); refresh(); }, lk); await P.waitForTimeout(250); const y = await P.evaluate(yearProbe); ok(y === '', 'год, вид «' + lk + '»: каждый день на месте', y); }
+  await T.tap('[data-a="cal-mode"][data-id="m"]');
+  await T.tap('.tab[data-id="set"]');
   // окно закрывается касанием фона и смахиванием вниз
   await T.tap('[data-a="how"]'); await P.waitForTimeout(400);
   await P.touchscreen.tap(214, 40); await P.waitForTimeout(450);
@@ -1258,7 +1307,7 @@ function splashProbe() {
   // 5. предметы сцены не наезжают друг на друга
   const things = [...stage.querySelectorAll('.sp-chip, .sp-day, .sp-card, .sp-wd, .sp-gem, .sp-stage > .sp-moon, .sp-win, .sp-sill, .sp-note, .sp-land, .sp-word')].filter((el) => parseFloat(getComputedStyle(el).opacity) > 0.05);
   for (let i = 0; i < things.length; i++) for (let j = i + 1; j < things.length; j++) {
-    if (things[i].matches('.sp-land') && things[j].matches('.sp-day') || things[i].matches('.sp-gem') && things[j].matches('.sp-gem')) continue; // кружок стоит на картинке; между лучами звезды — звёздочки поменьше
+    if (things[i].matches('.sp-land') && things[j].matches('.sp-day') || things[i].matches('.sp-gem') && things[j].matches('.sp-gem')) continue; // знак дня стоит на картинке; между лучами звезды — звёздочки поменьше
     const a = R(things[i]), b = R(things[j]);
     const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
     if (ox > 1 && oy > 1) bad.push('наезжают: ' + name(things[i]) + ' и ' + name(things[j]));
@@ -1271,7 +1320,7 @@ function splashProbe() {
     if (pls.length !== 10) bad.push('плашек шкалы не десять');
     if (R(stage.querySelector('.sp-rv')).left < R(stage.querySelector('.sp-rh')).right + 6) bad.push('оценка наезжает на заголовок');
   }
-  // 6. стрелки: сплошные, не перечёркивают подписи и не пересекаются; кончаются у кружка дня
+  // 6. стрелки: сплошные, не перечёркивают подписи и не пересекаются; кончаются у знака дня
   const boxes = [...stage.querySelectorAll('.sp-chip, .sp-word, .sp-wd, .sp-gem, .sp-moon')].map(R);
   const lines = [...stage.querySelectorAll('.sp-arr:not(.thin) path[data-w]')];
   const pts = lines.map((p) => {
@@ -1286,12 +1335,12 @@ function splashProbe() {
     for (const q of pts[n]) if (q.k > 0.14 && q.k < 0.9) for (const b of boxes) if (q.x > b.left && q.x < b.right && q.y > b.top && q.y < b.bottom) { bad.push('стрелка ' + (n + 1) + ' перечёркивает подпись'); break; }
     const end = pts[n][24], days = [...stage.querySelectorAll('.sp-day')].map(R);
     const near = days.some((d) => { const cx = (d.left + d.right) / 2, cy = (d.top + d.bottom) / 2, dist = Math.hypot(end.x - cx, end.y - cy) - d.width / 2; return dist > -2 && dist < 12 * u; });
-    if (!near) bad.push('стрелка ' + (n + 1) + ' кончается не у кружка');
+    if (!near) bad.push('стрелка ' + (n + 1) + ' кончается не у знака дня');
     for (let k = n + 1; k < lines.length; k++) for (const a of pts[n]) for (const b of pts[k]) if (Math.hypot(a.x - b.x, a.y - b.y) < 6 * u) { bad.push('стрелки ' + (n + 1) + ' и ' + (k + 1) + ' сходятся'); return; }
   });
   return { bad: [...new Set(bad)].slice(0, 10), u, scene: +sp.dataset.scene, land };
 }
-const SCENES = ['Две половинки', 'Шкала', 'Неделя', 'День отдыха', 'Что влияло', 'Один день не решает', 'Созвездие', 'Заметка', 'Месяц', 'Какао вечером', 'Дышим вместе', 'Круглый год'];
+const SCENES = ['Питание и спорт', 'Шкала', 'Неделя', 'День отдыха', 'Что влияло', 'Один день не решает', 'Созвездие', 'Заметка', 'Месяц', 'Какао вечером', 'Дышим вместе', 'Круглый год'];
 async function splashView() {
   console.log('Заставка на всех экранах:');
   // --- последний кадр каждой сцены на каждом экране ---
@@ -1303,6 +1352,21 @@ async function splashView() {
       const r = await T.page.evaluate(splashProbe);
       ok(r.scene === n && !r.bad.length, 'заставка ' + sz + ', сцена ' + n + ' «' + SCENES[n - 1] + '»: всё на экране, по центру, ничего не наезжает', r.bad.join('; '));
       await T.shot('splash-' + sz + '-' + n);
+      await T.close();
+    }
+  }
+  // --- те же сцены в двух других видах дня: форма другая, место то же — хватает одного экрана ---
+  if (!SIZE.length || SIZE.includes('i12pm')) {
+    for (const lk of ['rings', 'heart']) for (let n = 1; n <= SCENES.length; n++) {
+      if ([7, 10, 12].includes(n)) continue; // в этих сценах знака дня нет
+      const doc = demo(10, NOW); doc.set.look = lk;
+      const T = await open(PHONE, { doc, splash: true, url: URL0 + '?scene=' + n, tag: 'заставка ' + lk });
+      await T.page.evaluate(() => { window.__splash.seek(9600); document.querySelector('#splash').classList.add('can'); });
+      await T.page.waitForTimeout(750);
+      const r = await T.page.evaluate(splashProbe);
+      const own = await T.page.evaluate(() => [...document.querySelectorAll('.sp-day b path')].every((p) => ['l', 'r'].some((k) => p.getAttribute('d') === Mark.path(Mark.shape(DOC.set.look, k, p.getAttribute('fill')), 50, 50))) && !!document.querySelector('.sp-day b path'));
+      ok(r.scene === n && !r.bad.length && own, 'заставка, вид «' + lk + '», сцена ' + n + ': всё на месте и в этом виде', r.bad.join('; '));
+      await T.shot('splash-' + lk + '-' + n);
       await T.close();
     }
   }
@@ -1725,46 +1789,46 @@ async function cloud() {
 }
 
 // ======================================================================================================
-// Кружок дня: наполняется цветом оценки, пружинит, замирает; окно серии; движения — в пределах сцены и без рывков.
+// Знак дня: наполняется цветом оценки, пружинит, замирает; окно серии; движения — в пределах сцены и без рывков.
 async function orb() {
-  console.log('Кружок дня:');
-  const halves = (P, box) => P.evaluate((b) => [...document.querySelectorAll((b || '#tswipe') + ' .orb .oh')].map((e) => ({ c: e.dataset.c, on: e.classList.contains('on'), n: e.querySelectorAll('b').length, top: (e.querySelector('b:last-of-type') || { style: { getPropertyValue: () => '' } }).style.getPropertyValue('--c'), rest: [...e.querySelectorAll('b')].every((x) => ['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(x).transform)) })), box || '');
+  console.log('Знак дня:');
+  const parts = (P, box) => P.evaluate((b) => [...document.querySelectorAll((b || '#tswipe') + ' .orb .oh')].map((e) => ({ c: e.dataset.c, on: e.classList.contains('on'), n: e.querySelectorAll('b').length, top: (e.querySelector('b:last-of-type') || { style: { getPropertyValue: () => '' } }).style.getPropertyValue('--c'), rest: !e.getAnimations({ subtree: true }).some((a) => a.playState === 'running') })), box || '');
   const col = (P, v) => P.evaluate((v) => (v === 'rest' ? Core.REST : Core.colorOf(v)), v);
 
-  let T = await open(PHONE, { doc: demo(1, NOW, { bare: true }), keys: { miles: ['first:1:'] }, tag: 'кружок' }), P = T.page;
-  let h = await halves(P);
-  ok(h.length === 2 && h.every((x) => !x.on && !x.n) && await P.evaluate(() => [...document.querySelectorAll('#tswipe .orb .oh .ic')].every((i) => i.getBoundingClientRect().width > 20)), 'оценок нет — половинки пустые, с бледными значками', JSON.stringify(h));
+  let T = await open(PHONE, { doc: demo(1, NOW, { bare: true }), keys: { miles: ['first:1:'] }, tag: 'знак дня' }), P = T.page;
+  let h = await parts(P);
+  ok(h.length === 2 && h.every((x) => !x.on && !x.n) && await P.evaluate(() => [...document.querySelectorAll('#tswipe .orb .oh .ic')].every((i) => i.getBoundingClientRect().width > 20)), 'оценок нет — части пустые, с бледными значками', JSON.stringify(h));
   await T.shot('orb-empty');
-  // капля летит от плашки к половинке, потом половинка наполняется
+  // капля летит от плашки к знаку, потом часть наполняется
   await T.rate('food', 9);
   const fly = await P.evaluate(() => { const d = document.querySelector('#sparks .dropf b'); return d ? d.style.background : ''; });
-  ok(fly, 'от плашки к кружку летит капля цвета оценки', fly);
+  ok(fly, 'от плашки к знаку дня летит капля цвета оценки', fly);
   await P.waitForTimeout(420); await T.shot('orb-fill');
   await P.waitForTimeout(1300);
-  h = await halves(P);
-  ok(h[0].c === await col(P, 9) && h[0].top === h[0].c && h[0].on && h[0].n === 1 && h[0].rest && !h[1].on, 'питание 9 — левая половинка цвета девятки, правая пустая', JSON.stringify(h));
-  ok((await P.getAttribute('#tswipe .orb-b', 'aria-label')) === 'Кружок дня: питание — 9, спорт — нет оценки', 'подпись кружка для чтения с экрана', await P.getAttribute('#tswipe .orb-b', 'aria-label'));
+  h = await parts(P);
+  ok(h[0].c === await col(P, 9) && h[0].top === h[0].c && h[0].on && h[0].n === 1 && h[0].rest && !h[1].on, 'питание 9 — лепестки цвета девятки, правая пустая', JSON.stringify(h));
+  ok((await P.getAttribute('#tswipe .orb-b', 'aria-label')) === 'День: питание — 9, спорт — нет оценки', 'подпись знака дня для чтения с экрана', await P.getAttribute('#tswipe .orb-b', 'aria-label'));
   await T.tap('[data-a="rest"]'); await P.waitForTimeout(1700);
-  h = await halves(P);
+  h = await parts(P);
   ok(h[1].c === await col(P, 'rest') && h[1].top === h[1].c && h[1].n === 1, 'день отдыха — правая сиреневая', JSON.stringify(h));
   await T.tap('[data-a="rest"]'); await P.waitForTimeout(700);
-  h = await halves(P);
-  ok(!h[1].on && !h[1].n && !h[1].c, 'отдых сняли — половинка снова пустая', JSON.stringify(h));
+  h = await parts(P);
+  ok(!h[1].on && !h[1].n && !h[1].c, 'отдых сняли — часть снова пустая', JSON.stringify(h));
   // передумывала быстро: в конце — последняя оценка, лишних слоёв нет
   await P.evaluate(async () => { const m = document.querySelector('#rate-sport .meter'); for (const v of [3, 8, 5, 0, 7]) { applyScore('sport', todayStr(), v, m); await new Promise((r) => setTimeout(r, 130)); } });
   await P.waitForTimeout(1900);
-  h = await halves(P);
+  h = await parts(P);
   ok(h[1].c === await col(P, 7) && h[1].n === 1 && h[1].rest, 'несколько оценок подряд — в конце последняя, лишнего не осталось', JSON.stringify(h));
   await P.waitForTimeout(1600);
   ok(await P.evaluate(() => !document.querySelector('#sparks').children.length), 'капли и искры за собой убрали');
   await T.shot('orb-full');
-  // листание: кружок другого дня — его цвета, ничего не наезжает
+  // листание: у другого дня — его цвета, ничего не наезжает
   await T.flick(-1); await P.waitForTimeout(700);
-  eq((await halves(P)).map((x) => x.c), await P.evaluate(() => { const x = Core.halves(Core.dayOf(DOC, shownDay())); return [x.l, x.r]; }), 'вчера — кружок с вчерашними оценками');
+  eq((await parts(P)).map((x) => x.c), await P.evaluate(() => { const x = Core.halves(Core.dayOf(DOC, shownDay())); return [x.l, x.r]; }), 'вчера — вчерашние оценки');
   await T.flick(1); await P.waitForTimeout(700); await T.flick(1); await P.waitForTimeout(700);
   const was = await T.say();
   await T.tap('#tswipe .orb-b'); await P.waitForTimeout(200);
-  ok(await T.say() === was && (await halves(P)).every((x) => !x.on), 'завтра: кружок пустой, касание ничего не меняет', await T.say());
+  ok(await T.say() === was && (await parts(P)).every((x) => !x.on), 'завтра: знак дня пустой, касание ничего не меняет', await T.say());
   await T.shot('orb-future');
   await T.close();
 
@@ -1785,7 +1849,7 @@ async function orb() {
         let prev = null, step = 0;
         for (let t = 0; t <= T; t += T / 60) {
           a.currentTime = t;
-          for (const e of o.querySelectorAll('.oh')) { const r = e.getBoundingClientRect(); if (r.top < sc.top + 2 || r.bottom > sc.bottom - 2 || r.left < sc.left + 2) bad.push(k + ': за краем сцены'); if (r.right > say.left - 1) bad.push(k + ': задевает фразу'); }
+          { const b = o.getBoundingClientRect(), q = mat(), R = o.offsetWidth / 2 * Math.max(Math.hypot(q[0], q[1]), Math.hypot(q[2], q[3])), cx = b.left + b.width / 2, cy = b.top + b.height / 2, r = { top: cy - R, bottom: cy + R, left: cx - R, right: cx + R }; if (r.top < sc.top + 2 || r.bottom > sc.bottom - 2 || r.left < sc.left + 2) bad.push(k + ': за краем сцены'); if (r.right > say.left - 1) bad.push(k + ': задевает фразу'); }
           const x = mat(); if (prev) step = Math.max(step, Math.hypot(x[4] - prev[4], x[5] - prev[5]) / (T / 60) * 16.7); prev = x;
         }
         if (step > 4.5) bad.push(k + ': рывок ' + step.toFixed(1));
@@ -1799,7 +1863,33 @@ async function orb() {
       }
       return { bad: [...new Set(bad)], props: [...props] };
     });
-    ok(!m.bad.length && m.props.every((x) => x === 'transform'), nm + ': движения кружка — в пределах сцены, фразу не задевают, без рывков', JSON.stringify(m));
+    ok(!m.bad.length && m.props.every((x) => x === 'transform'), nm + ': движения знака дня — в пределах сцены, фразу не задевают, без рывков', JSON.stringify(m));
+    await T.close();
+  }
+
+  // все три вида: оценка, поправка, день отдыха, снятая оценка — в конце всегда нужные цвета и ничего лишнего
+  for (const lk of ['flower', 'rings', 'heart']) {
+    const doc = demo(1, NOW, { bare: true }); doc.set.look = lk;
+    T = await open(PHONE, { doc, keys: { miles: ['first:1:'] }, tag: 'вид ' + lk }); P = T.page;
+    const props = async () => P.evaluate(() => { const s = new Set(); for (const a of document.querySelector('#tswipe .orb').getAnimations({ subtree: true })) for (const f of a.effect.getKeyframes()) for (const p of Object.keys(f)) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(p)) s.add(p); return [...s]; });
+    const seen = new Set();
+    for (const v of [9, 3, 10]) { await T.rate('food', v); (await props()).forEach((x) => seen.add(x)); await P.waitForTimeout(1900); }
+    await T.shot('orb-' + lk + '-food');
+    await T.tap('[data-a="rest"]'); (await props()).forEach((x) => seen.add(x)); await P.waitForTimeout(1900);
+    h = await parts(P);
+    ok(h[0].c === await col(P, 10) && h[1].c === await col(P, 'rest') && h.every((x) => x.top === x.c && x.n === 1 && x.rest && x.on), 'вид «' + lk + '»: питание 10 и день отдыха', JSON.stringify(h));
+    await T.shot('orb-' + lk + '-rest');
+    if (lk === 'rings') {
+      await T.tap('[data-a="rest"]'); await T.rate('food', 2); await P.waitForTimeout(1900);
+      const len = await P.evaluate(() => { const c = document.querySelector('#tswipe .oh.l b circle'); return +c.dataset.n / (2 * Math.PI * +c.getAttribute('r')); });
+      ok(len > 0.12 && len < 0.25, 'кольцо: двойка — короткое', String(len));
+      await T.rate('food', 10); await P.waitForTimeout(1900);
+      ok(await P.evaluate(() => { const c = document.querySelector('#tswipe .oh.l b circle'); return +c.dataset.n / (2 * Math.PI * +c.getAttribute('r')); }) > 0.99, 'кольцо: десятка — целое');
+    }
+    await T.rate('food', 10); (await props()).forEach((x) => seen.add(x)); await P.waitForTimeout(900); // та же оценка ещё раз — снять
+    h = await parts(P);
+    ok(!h[0].on && !h[0].n && !h[0].c, 'вид «' + lk + '»: оценку сняли — пусто', JSON.stringify(h));
+    ok([...seen].every((x) => ['transform', 'opacity'].includes(x) || (lk === 'rings' && x === 'strokeDashoffset')), 'вид «' + lk + '»: движется только то, что не тормозит', [...seen].join());
     await T.close();
   }
 
@@ -1807,7 +1897,7 @@ async function orb() {
   T = await open(PHONE, { doc: demo(10, NOW), tag: 'покой' }); P = T.page;
   const alive = () => P.evaluate(() => { const L = [...document.querySelectorAll('#tswipe .star, #tswipe .cl, #tswipe .orb-b')].filter((e) => getComputedStyle(e).display !== 'none' && getComputedStyle(e).animationName !== 'none'); return [L.length, L.filter((e) => getComputedStyle(e).animationPlayState === 'running').length]; });
   let l = await alive();
-  ok(l[0] >= 3 && l[1] === l[0], 'обычно кружок и небо тихо движутся', String(l));
+  ok(l[0] >= 3 && l[1] === l[0], 'обычно знак дня и небо тихо движутся', String(l));
   await P.evaluate(() => ACT.how()); await P.waitForTimeout(450);
   l = await alive(); ok(l[1] === 0, 'под открытым окном всё замерло', String(l));
   await P.evaluate(() => closeSheet()); await P.waitForTimeout(450);
@@ -1822,8 +1912,8 @@ async function orb() {
   T = await open(PHONE, { doc: demo(40, NOW, { solid: true }), tag: 'окно серии' }); P = T.page;
   for (const [n, want] of [[3, 3], [7, 7], [14, 14], [30, 28]]) {
     await P.evaluate((n) => Cheer.mileShow({ kind: 'log', n }, todayStr()), n); await P.waitForTimeout(2300);
-    const r = await P.evaluate(() => { const D = [...document.querySelectorAll('.mile-days .disc')], card = document.querySelector('.mile-card').getBoundingClientRect(); return { n: D.length, in: D.every((d) => { const x = d.getBoundingClientRect(); return x.left >= card.left + 8 && x.right <= card.right - 8 && Math.abs(x.width - x.height) < 1.5 && getComputedStyle(d).opacity === '1'; }), ok: D.every((d, i) => { const h = Core.halves(DOC.days[Core.addDays(todayStr(), i - D.length + 1)]), t = document.createElement('i'); return [...d.children].every((x, k) => { t.style.background = k ? h.r : h.l; return x.style.background === t.style.background; }); }) }; });
-    ok(r.n === want && r.in && r.ok, 'серия ' + n + ': в окне ' + want + ' кружков — это её дни', JSON.stringify(r));
+    const r = await P.evaluate(() => { const D = [...document.querySelectorAll('.mile-days .disc')], card = document.querySelector('.mile-card').getBoundingClientRect(); return { n: D.length, in: D.every((d) => { const x = d.getBoundingClientRect(); return x.left >= card.left + 8 && x.right <= card.right - 8 && Math.abs(x.width - x.height) < 1.5 && getComputedStyle(d).opacity === '1'; }), ok: D.every((d, i) => { const h = Core.halves(DOC.days[Core.addDays(todayStr(), i - D.length + 1)]); return d.dataset.l === h.l && d.dataset.r === h.r && [h.l, h.r].every((c) => !c || d.querySelector('path[fill="' + c + '"]')); }) }; });
+    ok(r.n === want && r.in && r.ok, 'серия ' + n + ': в окне ' + want + ' дней — это её дни', JSON.stringify(r));
     await T.shot('orb-mile-' + n);
     await P.evaluate(() => Cheer.closeMile()); await P.waitForTimeout(400);
   }
@@ -1831,21 +1921,21 @@ async function orb() {
 
   // приветствие и первая отметка
   T = await open(PHONE, { started: false, tag: 'приветствие' }); P = T.page;
-  h = await halves(P, '.intro');
-  ok(h.length === 2 && h.every((x) => x.on) && await T.text('.intro h1') === 'Привет! Это Balance', 'приветствие: мятная и сиреневая половинки', JSON.stringify(h));
+  h = await parts(P, '.intro');
+  ok(h.length === 2 && h.every((x) => x.on) && await T.text('.intro h1') === 'Привет! Это Balance', 'приветствие: мятный цветок с сиреневой серединкой', JSON.stringify(h));
   await T.tap('.intro-orb'); await P.waitForTimeout(1000); await T.shot('orb-intro');
   await T.tap('[data-a="start"]'); await P.waitForTimeout(300);
   await T.rate('food', 8);
   await P.waitForSelector('.mile.on', { timeout: 4000 }).catch(() => {}); await P.waitForTimeout(1300);
-  ok(await T.text('.mile h2').catch(() => '') === 'Первая отметка!' && (await halves(P, '.mile'))[0].c === await col(P, 8), 'первая отметка: в окне — кружок с этой оценкой');
+  ok(await T.text('.mile h2').catch(() => '') === 'Первая отметка!' && (await parts(P, '.mile'))[0].c === await col(P, 8), 'первая отметка: в окне — знак дня с этой оценкой');
   await T.shot('orb-first');
   await T.close();
 
   // «уменьшение движения»: цвет сразу, без анимаций
-  T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), reduced: true, tag: 'кружок без движения' }); P = T.page;
+  T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), reduced: true, tag: 'знак дня без движения' }); P = T.page;
   await T.rate('food', 6);
-  h = await halves(P);
-  ok(h[0].c === await col(P, 6) && h[0].n === 1 && h[0].rest && await P.evaluate(() => !document.querySelector('.orb').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length && !document.querySelector('#sparks').children.length), '«уменьшение движения»: половинка закрашена сразу, ничего не летит', JSON.stringify(h));
+  h = await parts(P);
+  ok(h[0].c === await col(P, 6) && h[0].n === 1 && h[0].rest && await P.evaluate(() => !document.querySelector('.orb').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length && !document.querySelector('#sparks').children.length), '«уменьшение движения»: часть закрашена сразу, ничего не летит', JSON.stringify(h));
   await T.close();
 
   // записи из версий с персонажем: имя в журнале бережём, на экране его нет нигде
@@ -1857,6 +1947,7 @@ async function orb() {
   let all = await P.evaluate(() => document.body.innerText);
   for (const id of ['cal', 'set']) { await T.tap('.tab[data-id="' + id + '"]'); await P.waitForTimeout(200); all += await P.evaluate(() => document.body.innerText); }
   await T.tap('[data-a="how"]'); await P.waitForTimeout(400); all += await P.evaluate(() => document.body.innerText);
+  ok(!/кружок|кружк|кружоч|половинк/i.test(all) && await P.evaluate(() => !document.querySelector('.disc > i, .md')), 'кружков из половинок нет нигде — ни на экранах, ни в словах', (all.match(/.{0,20}(кружок|кружк|кружоч|половинк).{0,20}/i) || [])[0]);
   ok(!/Мелли|Луня|Пушинка|маршмеллоу|зефир|коньк|варежк|шарф|каток/i.test(all), 'персонажа на экранах нет нигде', (all.match(/.{0,20}(Мелли|Луня|Пушинка|маршмеллоу|зефир|коньк|варежк|шарф|каток).{0,20}/i) || [])[0]);
   await T.close();
 }
@@ -1873,13 +1964,13 @@ async function react() {
   const gone = async (P) => { const on = (v) => P.waitForFunction((v) => document.querySelector('#island').classList.contains('on') === v, v, { timeout: 9000 }); await on(true).catch(() => {}); await on(false); };
   const jobs = [];
 
-  // заметка: дописала — ответ по словам; кружка не видно — плашкой с маленьким кружком
+  // заметка: дописала — ответ по словам; знака дня не видно — плашкой с маленьким знаком дня
   jobs.push(async () => {
     const T = await open(PHONE, { doc: demo(3, NOW, { bare: true }), tag: 'заметка' }), P = T.page;
     await write(T, 'Сегодня день рождения подруги'); await done(P);
     ok(await says(P, 'n_party'), 'в заметке день рождения — праздник', await T.say());
     await P.waitForFunction(() => document.querySelector('#island').classList.contains('on'), null, { timeout: 3000 }).catch(() => {});
-    ok(await plate(P) && await P.locator('#island .orb.mini .oh').count() === 2, 'кружка на экране не видно — ответ плашкой');
+    ok(await plate(P) && await P.locator('#island .orb.mini .oh').count() === 2, 'знака дня на экране не видно — ответ плашкой');
     await P.waitForTimeout(500); await T.shot('react-plate');
     await gone(P); await P.waitForTimeout(300);
     await write(T, 'Сегодня день рождения подруги. Устала страшно'); await done(P);
@@ -1900,7 +1991,7 @@ async function react() {
     ok(await T.say() === was, 'пишет незнакомое и думает — не перебиваем', await T.say());
     await P.fill('#note', 'Овсянка, потом была пробежка');
     ok(await says(P, 'n_run', 6000), 'дописала «пробежка» — ответ о пробежке', await T.say());
-    ok(!(await plate(P)) && await P.evaluate(() => Orb.moving), 'кружок видно — он и отвечает, без плашки');
+    ok(!(await plate(P)) && await P.evaluate(() => Orb.moving), 'знак дня видно — он и отвечает, без плашки');
     await P.waitForTimeout(300); await T.shot('react-run');
     // дописала и сразу поставила оценку — отвечает на оценку
     await P.fill('#note', 'Овсянка, потом была пробежка. Болит голова');
@@ -1922,7 +2013,7 @@ async function react() {
     await hit(await fx('Болею', 1)); await P.waitForTimeout(200);
     ok(await T.say() === say, 'фактор сняли — молчит', await T.say());
     await hit(await fx('Кварц', 0)); await P.waitForTimeout(150);
-    ok(await T.say() === say && await P.evaluate(() => Orb.moving), 'незнакомый фактор — кружок просто качнулся', await T.say());
+    ok(await T.say() === say && await P.evaluate(() => Orb.moving), 'незнакомый фактор — знак дня просто качнулся', await T.say());
     await T.shot('react-factor');
     await T.close();
   });
@@ -1951,7 +2042,7 @@ async function react() {
     ok(await Q.say() === was && !(await plate(q)), 'поздравления выключены — на заметку не отвечает', await Q.say());
     await q.evaluate(() => window.scrollTo(0, 0)); await q.waitForTimeout(150);
     await Q.rate('food', 9); await q.waitForTimeout(1500);
-    ok(!from(await Q.say(), 'foodHi') && await q.evaluate(() => document.querySelector('#tswipe .oh.l').classList.contains('on') && !document.querySelector('#sparks').children.length), 'и на оценку: половинка закрашена, но без фраз и искр', await Q.say());
+    ok(!from(await Q.say(), 'foodHi') && await q.evaluate(() => document.querySelector('#tswipe .oh.l').classList.contains('on') && !document.querySelector('#sparks').children.length), 'и на оценку: часть закрашена, но без фраз и искр', await Q.say());
     await Q.close();
   });
   await Promise.all(jobs.map((f) => f().catch((e) => ok(false, 'ответы оборвались', String(e && e.stack || e).split('\n').slice(0, 4).join(' | ')))));
