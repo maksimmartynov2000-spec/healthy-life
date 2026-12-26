@@ -1,17 +1,15 @@
-// «Настройки», первый экран и окна: факторы и группы, имя персонажа, «Как это устроено», копия записей.
+// «Настройки», первый экран и окна: факторы и группы, «Как это устроено», копия записей.
 const VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '';
 
 // ---------- первый экран ----------
-SCREENS.intro = () => '<div class="intro" data-zefbox><div class="intro-pet" data-a="intro-pet" data-zpet>' + Zef.html('joy') + '</div>'
-  + '<h1>Привет! Я ' + esc(DOC.pet.name) + '</h1>'
-  + '<p class="lead">Давай отмечать питание и спорт вместе — по-честному и без упрёков. Каждый день — две оценки и то, что на него повлияло.</p>'
+const INTRO = { food: 9, sport: 0, rest: 1 }; // мятная и сиреневая половинки — как на значке
+SCREENS.intro = () => '<div class="intro"><button type="button" class="intro-orb" data-a="intro-orb" aria-label="Balance">' + Orb.html(INTRO, 'big') + '</button>'
+  + '<h1>Привет! Это Balance</h1>'
+  + '<p class="lead">Отмечай питание и спорт — по-честному и без упрёков. Каждый день — две оценки и то, что на него повлияло.</p>'
   + '<button type="button" class="btn pri wide" data-a="start">Начать</button></div>';
-// Мелли выезжает из-за края и машет, когда приветствие стало видно (после заставки); касание — ещё что-нибудь
-function introMounted() {
-  if (!Splash.pet) Zef.mount($('.intro .zef'), { mood: 'joy' });
-}
-function introHello() { if (Zef.at === $('.intro .zef')) Zef.script([[0, 'enter'], [2.05, 'wave']], true); }
-ACT['intro-pet'] = (el, e) => { React.touch(e); };
+// приветствие стало видно (после заставки) — кружок наполняется
+function introHello() { Orb.refill($('.intro .orb'), 260); }
+ACT['intro-orb'] = (el) => Orb.react($('.orb', el), 'joy');
 ACT.start = () => {
   store.set('started', 1);
   keepStorage();
@@ -24,11 +22,11 @@ ACT.start = () => {
 
 // ---------- настройки ----------
 SCREENS.set = () => {
-  const n = Core.factors(DOC).length, days = Core.ratedCount(DOC);
+  const n = Core.factors(DOC).length, list = Object.keys(DOC.days).filter((d) => Core.rated(DOC.days[d])).sort(), days = list.length, last = list[days - 1];
   const row = (a, ic, title, val) => '<button type="button" class="frow" data-a="' + a + '">' + icon(ic, 'fi') + '<span class="lab">' + title + '</span><span class="val">' + (val || '') + '</span>' + icon('chevR', 'go') + '</button>';
   return '<header class="top"><div class="top-t"><h1>Настройки</h1></div></header>'
-    + '<div class="set-wrap"><button type="button" class="card pet-card" data-a="pet-name" data-zefbox><span class="pet-ava">' + Zef.html('joy') + '</span>'
-    + '<span class="pet-t"><b>' + esc(DOC.pet.name) + '</b><small>' + (days ? 'Вместе отмечено: ' + days + ' ' + Core.plural(days, ['день', 'дня', 'дней']) : 'Маршмеллоу на коньках') + '</small></span>' + icon('pencil', 'go') + '</button>'
+    + '<div class="set-wrap"><div class="card sum-card">' + Orb.html(last ? DOC.days[last] : null, 'mini')
+    + '<span class="sum-t"><b>' + (days ? days + ' ' + Core.plural(days, ['день', 'дня', 'дней']) : 'Пока нет отметок') + '</b><small>' + (days ? 'отмечено с ' + Core.dateText(list[0], todayStr()) : 'Поставь первую оценку — кружок наполнится') + '</small></span></div>'
     + '<div class="card list">' + row('fx-manage', 'tag', 'Факторы', n ? String(n) : 'нет')
     + '<label class="frow">' + icon('heart', 'fi') + '<span class="lab">Поздравления и поддержка</span>' + fSwitch(!!DOC.set.cheer, 'data-set="cheer" aria-label="Поздравления и поддержка"') + '</label>'
     + row('how', 'info', 'Как это устроено') + '</div>'
@@ -39,7 +37,6 @@ SCREENS.set = () => {
     + '<p class="ver">Balance · версия ' + esc(VERSION) + '</p></div>'
     + '<input type="file" id="file" accept=".json,application/json" hidden>';
 };
-AFTER.push(() => { if (TAB === 'set') Zef.mount($('.pet-card .zef'), { mood: 'joy', keep: true }); });
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset && t.dataset.set === 'cheer') { setCheer(t.checked); return; }
@@ -75,19 +72,6 @@ function importPreview(doc, title) {
     foot: () => (st.newDays || st.changed || st.newFactors ? '<button type="button" class="btn wide pri" data-a="load-yes">Восстановить</button>' : '') + '<button type="button" class="btn wide ghost" data-a="sheet-close">' + (st.newDays || st.changed || st.newFactors ? 'Отмена' : 'Понятно') + '</button>',
   });
 }
-
-// ---------- имя персонажа ----------
-ACT['pet-name'] = () => {
-  ACT['pet-save'] = () => { sheetKeep(); const f = SHEETS[SHEETS.length - 1].form; setPetName(f.name); closeSheet(); refresh(); };
-  openSheet({
-    title: 'Как её зовут',
-    form: { name: DOC.pet.name },
-    body: (f) => '<div class="pet-big" data-zefbox data-zpet data-a="intro-pet">' + Zef.html('joy') + '</div>' + fInput('name', f.name, Core.PET, 'maxlength="20" data-enter="pet-save" aria-label="Имя"'),
-    foot: () => '<button type="button" class="btn wide pri" data-a="pet-save">Готово</button>',
-    onClose: () => Zef.drop($('.pet-big .zef')),
-  });
-  Zef.mount($('.pet-big .zef'), { mood: 'joy', act: 'enter' });
-};
 
 // ---------- как это устроено ----------
 ACT.how = () => {

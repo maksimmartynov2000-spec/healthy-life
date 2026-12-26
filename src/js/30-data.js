@@ -155,9 +155,6 @@ function removeGroup(id) {
     for (const x of own) { const f = doc.factors[x]; if (f && !f.g) { f.g = id; touch(f); } }
   });
 }
-function setPetName(name) {
-  mutate((doc) => { doc.pet = { name: name.trim().slice(0, 20) || Core.PET, u: Core.stamp(doc.pet.u, Date.now()) }; });
-}
 function setCheer(on) {
   mutate((doc) => { doc.set = { cheer: on ? 1 : 0, u: Core.stamp(doc.set.u, Date.now()) }; });
 }
@@ -178,7 +175,7 @@ function phrase(kind, other) {
   }
   bags[kind] = bag;
   store.set('bags', bags);
-  return list[i].replace('{name}', DOC.pet.name);
+  return list[i];
 }
 
 // ---------- копия в файл и обратно ----------

@@ -67,7 +67,7 @@ eq([['food', 9, 0], ['food', 8, 0], ['food', 7, 0], ['food', 5, 0], ['food', 4, 
     },
   };
   const x = Core.clean(dirty);
-  eq(x.pet, { name: 'Пушинка', u: 5 }, 'имя персонажа без пробелов');
+  eq(x.pet, { name: 'Пушинка', u: 5 }, 'имя персонажа из прежних версий бережём');
   eq(x.set, { cheer: 0, u: 2 }, 'настройка поздравлений');
   eq(Object.keys(x.groups), ['g001'], 'остались только правильные группы');
   eq(Object.keys(x.factors), ['f001', 'f002', 'f004'], 'остались только факторы с названием');
@@ -78,7 +78,7 @@ eq([['food', 9, 0], ['food', 8, 0], ['food', 7, 0], ['food', 5, 0], ['food', 4, 
   eq(x.days['2026-12-02'], { food: 0, sport: 0, rest: 0, f: { f002: 2 }, note: '', u: 0 }, 'день: плохие оценки сброшены');
   eq(Object.keys(x.days), ['2026-12-01', '2026-12-02'], 'плохие даты отброшены');
   eq(Core.clean(x), x, 'повторная очистка ничего не меняет');
-  eq(Core.clean({ pet: { name: '' } }).pet.name, Core.PET, 'пустое имя — имя по умолчанию');
+  ok(!('pet' in Core.clean({ pet: { name: '' } })) && !('pet' in Core.blank()) && !('pet' in Core.clean({ pet: 5 })), 'имени нет — и записи о нём нет');
   eq(Core.firstGlyph('👨‍👩‍👧 семья'), '👨‍👩‍👧', 'составной значок целиком');
 }
 
@@ -102,6 +102,7 @@ eq([['food', 9, 0], ['food', 8, 0], ['food', 7, 0], ['food', 5, 0], ['food', 4, 
   eq(m.days['2026-12-02'], b.days['2026-12-02'], 'день: побеждает более поздняя правка (b), даже если оценку сняли');
   ok(m.days['2026-12-03'], 'новый день добавился');
   eq(m.pet.name, 'Б', 'имя: более позднее');
+  eq([Core.merge({ pet: { name: 'А', u: 1 } }, {}).pet, Core.merge({}, { pet: { name: 'Б', u: 0 } }).pet, Core.merge({}, {}).pet], [{ name: 'А', u: 1 }, { name: 'Б', u: 0 }, undefined], 'имя есть только в одной копии — не теряется');
   eq(Core.merge(m, a), m, 'повторное вливание ничего не меняет');
   // один и тот же фактор завели на двух устройствах — после объединения он один, отметки обоих на месте
   const one = Core.clean({ groups: { gAAA1: { id: 'gAAA1', name: 'Сон', o: 1, u: 1 } }, factors: { fAAA1: { id: 'fAAA1', name: 'Плохо спала', emo: '🥱', g: 'gAAA1', k: 'yn', o: 1, u: 1 } }, days: { '2026-12-01': { food: 5, f: { fAAA1: 1 }, u: 1 } } });
@@ -197,7 +198,7 @@ for (const [t, k] of [
   ['ничего не ела', 'hungry'], ['сегодня почти ничего не ела с утра', 'hungry'], ['ничего не ела после шести', null], ['ничего не ела сладкого', null], ['не ела сладкое', null], ['интервальное голодание', null],
   ['развод', 'sad'], ['ненавижу себя', 'sad'], ['всё плохо', 'sad'], ['ужасно устала', 'tired'], ['страшно вкусно', 'yum'], ['было страшно', 'worry'], ['подруга не пришла', null],
 ]) eq(Topics.of(t), k, 'тема заметки: «' + t + '»');
-eq(['Плохо спала', 'Хороший сон', 'Болею', 'Устала', 'Месячные', 'Стресс', 'Много работы'].map(Topics.of), ['nosleep', 'gladsleep', 'sick', 'tired', 'period', 'worry', 'work'], 'готовые факторы Мелли понимает');
+eq(['Плохо спала', 'Хороший сон', 'Болею', 'Устала', 'Месячные', 'Стресс', 'Много работы'].map(Topics.of), ['nosleep', 'gladsleep', 'sick', 'tired', 'period', 'worry', 'work'], 'готовые факторы приложение понимает');
 eq([['', 'привет'], ['Устала', 'Устала. Болит голова'], ['бег', 'бегала'], ['море и сон', 'море, кафе и сон'], ['x y', 'x'], ['день', 'день']].map((a) => Topics.added(...a)), ['привет', '. Болит голова', 'бегала', ', кафе', '', ''], 'что дописали в заметке');
 ok(['dark', 'loss', 'kin', 'sad', 'hungry'].every((k) => PHRASES['n_' + k].every((x) => !/ура|молод|здорово|круто|!$/i.test(x))), 'на тяжёлое — без веселья и восклицаний');
 ok(Topics.keys.every((k) => PHRASES['n_' + k]) && Object.keys(PHRASES).filter((k) => k.startsWith('n_')).every((k) => Topics.keys.includes(k.slice(2))), 'у каждой темы заметки есть фразы, лишних нет');
@@ -230,10 +231,25 @@ for (const [k, list] of Object.entries(PHRASES)) {
   ok(new Set(list).size === list.length, 'фразы «' + k + '» не повторяются');
   ok(list.every((t) => !/\s{2}|\s[.,!?]/.test(t)), 'фразы «' + k + '» без лишних пробелов');
 }
-for (const k of ['foodHi', 'foodMid', 'foodLo', 'sportHi', 'sportMid', 'sportLo', 'rest', 'tap', 'tapHand', 'tapScarf', 'tapTop', 'tapMuff', 'tapFace', 'tapBelly', 'tapLegs', 'tapDizzy', 'missed', 'jot']) ok(PHRASES[k], 'есть набор фраз «' + k + '»');
+for (const k of ['foodHi', 'foodMid', 'foodLo', 'sportHi', 'sportMid', 'sportLo', 'rest', 'tap', 'missed', 'jot']) ok(PHRASES[k], 'есть набор фраз «' + k + '»');
 for (const k of ['first', 'log', 'food', 'sport']) ok(MILE_TEXT[k] && MILE_TEXT[k][0] && MILE_TEXT[k][1] && (k === 'first' || MILE_TEXT[k][2].length === 3), 'есть текст серии «' + k + '»');
 // в женском роде и на «ты»: без «молодец был», «сделал» и обращения на «вы»
 ok(Object.values(PHRASES).flat().every((t) => !/\b(Вы|вы|вам|вас|ваш\S*)\b/.test(t) && !/(сделал|пришёл|устал|справился|отметил)([ .,!—]|$)/.test(t)), 'фразы на «ты» и в женском роде');
+{
+  // говорит приложение, а не персонаж: без «я», «обнимаю», имени и вещей прежней Мелли («коньки» — только в ответ на её катание)
+  const all = Object.entries(PHRASES).flatMap(([k, l]) => l.map((t) => [k, t])).concat(Object.values(MILE_TEXT).map((t) => ['серия', t[0] + ' ' + t[1]]));
+  const I = /(^|[^а-яё])(я|мне|меня|мной|мой|моя|моё|мои|обнимаю|горжусь|радуюсь|люблю|надеюсь|держу|посылаю|зеваю|бегу)([^а-яё]|$)/i, THING = /шарф|варежк|наушник|макушк|зефир|маршмел|мелли|каток|\{name\}/i;
+  eq(all.filter(([, t]) => I.test(t) || THING.test(t)), [], 'во фразах нет персонажа');
+  eq(all.filter(([k, t]) => /коньк/i.test(t) && k !== 'n_skate'), [], 'коньки — только в ответ на катание');
+}
+// дни серии для окна
+{
+  const doc = Core.blank(), day = (x) => Object.assign(Core.emptyDay(), x);
+  for (const [d, x] of [['2026-12-14', { food: 8 }], ['2026-12-15', { sport: 8 }], ['2026-12-16', { rest: 1 }], ['2026-12-17', { sport: 9 }], ['2026-12-18', { rest: 1 }], ['2026-12-19', { sport: 7 }]]) doc.days[d] = day(x);
+  eq(Core.streakDays(doc, { kind: 'log', n: 3 }, '2026-12-19'), ['2026-12-17', '2026-12-18', '2026-12-19'], 'дни серии: по порядку');
+  eq(Core.streakDays(doc, { kind: 'sport', n: 3 }, '2026-12-19'), ['2026-12-15', '2026-12-17', '2026-12-19'], 'дни тренировок: отдых пропущен');
+  eq(Core.streakDays(doc, { kind: 'log', n: 100 }, '2026-12-19', 5).length, 5, 'длинная серия — только последние дни');
+}
 
 // ---------- отметка времени правки ----------
 {
@@ -276,25 +292,19 @@ ok(Object.values(PHRASES).flat().every((t) => !/\b(Вы|вы|вам|вас|ва�
   a.days['2026-12-02'] = Object.assign(Core.emptyDay(), { food: 3, u: 100 });
   b.days['2026-12-02'] = Object.assign(Core.emptyDay(), { food: 9, u: 200 });
   b.days['2026-12-03'] = Object.assign(Core.emptyDay(), { sport: 6, u: 100 });
-  eq(Core.clean({ pet: { name: 'Луня', u: 3 } }).pet.name, 'Мелли', 'прежнее имя по умолчанию меняется вместе с персонажем');
-  eq(Core.clean({ pet: { name: 'Пушинка', u: 3 } }).pet.name, 'Пушинка', 'а своё имя остаётся');
   const m = Core.mergeAll([a, b]);
   ok(m.days['2026-12-01'].food === 7 && m.days['2026-12-02'].food === 9 && m.days['2026-12-03'].sport === 6, 'копии с двух устройств складываются: по дню побеждает более поздняя правка');
   ok(Object.keys(Core.mergeAll([]).days).length === 0 && JSON.stringify(Core.mergeAll([a]).days) === JSON.stringify(Core.clean(a).days), 'ни одной копии — пустой журнал, одна — она сама');
 }
 
-// значки и запасные картинки Мелли — нужного размера (холст 3D на съёмке мог оказаться урезанным)
+// значки — нужного размера; в приложении не осталось прежнего персонажа
 {
   const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
   for (const [f, w] of [['apple-touch-icon.png', 180], ['icon-192.png', 192], ['icon-512.png', 512], ['icon-maskable-512.png', 512]]) {
     const b = fs.readFileSync(path.join(root, f));
     eq([b.readUInt32BE(16), b.readUInt32BE(20)], [w, w], 'размер значка ' + f);
   }
-  const F = /const FRAME = \{ w: ([\d.]+), h: ([\d.]+)/.exec(fs.readFileSync(path.join(root, 'src/js/21-zef.js'), 'utf8'));
-  for (const [, k, x] of fs.readFileSync(path.join(root, 'src/js/19-stills.js'), 'utf8').matchAll(/^\s+(\w+): 'data:image\/webp;base64,([^']+)'/gm)) {
-    const b = Buffer.from(x, 'base64');
-    eq([b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1], [Math.round(F[1] * 200), Math.round(F[2] * 200)], 'размер картинки «' + k + '»');
-  }
+  for (const f of ['index.html', 'manifest.webmanifest']) ok(!/Мелли|маршмеллоу|\bZef\b|\bzef\b/i.test(fs.readFileSync(path.join(root, f), 'utf8')), 'прежнего персонажа нет: ' + f);
 }
 
 console.log(bad ? '\nНе сошлось: ' + bad + ' из ' + n : 'Всё прошло (' + n + ' проверок)');

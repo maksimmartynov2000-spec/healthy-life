@@ -6,6 +6,10 @@ const ACT = {};      // имя действия (data-a) → обработчи�
 const AFTER = [];    // что сделать сразу после перерисовки экрана
 const TABS = [['today', 'Сегодня', 'today'], ['cal', 'Календарь', 'calendar'], ['set', 'Настройки', 'gear']];
 let TOUCHED = 0;     // когда последний раз касались экрана (для самообновления)
+// экран две минуты не трогали — звёзды, облака и кружок замирают: батарея (стили — .zz)
+const REST_MS = 120000;
+const restOff = () => document.body.classList.remove('zz');
+setInterval(() => { if (Date.now() - TOUCHED > REST_MS) document.body.classList.add('zz'); }, 10000);
 let DRAWN = '';      // какой день был «сегодня», когда рисовали экран: после полуночи, пока экран прежний, отметки идут в него
 
 function render() {
@@ -18,7 +22,6 @@ function render() {
     tabs.hidden = true;
     document.body.dataset.tab = 'intro';
     app.innerHTML = nb(SCREENS.intro());
-    introMounted();
     return;
   }
   if (!SCREENS[TAB] || TAB === 'intro') TAB = 'today';
@@ -115,7 +118,6 @@ function pgPromote(p, dir) {
 const pgEls = (p) => [p.el, p.nb[1], p.nb[-1]].filter(Boolean);
 function pgMove(panes, dx) {
   const dir = dx < 0 ? 1 : -1;
-  Zef.nudge((dx - (panes.dx || 0)) * -0.012); // лента едет — Мелли покачивается
   panes.dx = dx;
   for (const p of panes) { const x = p.nb[dir] ? dx : 0; pgEls(p).forEach((el) => tx(el, x)); }
 }
@@ -136,7 +138,6 @@ function pgFinish(z, panes, dir, to, dx, v) {
     if (!dir) pgClear(panes);
     else {
       z.set(to);
-      PET_DIR = dir;
       // соседи уже на экране — ставим их на место главных; новый день наступил или чего-то нет — рисуем заново
       if (z.done && DRAWN === todayStr() && panes.length && panes.every((p) => p.nb[dir])) { panes.forEach((p) => pgPromote(p, dir)); z.done(to); for (const f of AFTER) f(); }
       else { pgClear(panes); render(); }
@@ -211,7 +212,6 @@ function slide(dir, to) {
       if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) {
         s.mode = 1;
         s.x0 = dx; // без рывка: лента начинает с того места, где палец сейчас
-        Zef.release();
         if (document.activeElement && document.activeElement.blur && document.activeElement !== document.body) document.activeElement.blur();
       } else if (Math.abs(dy) > 10) { pgClear(s.panes); drop(s); s = null; return; }
       else return;
@@ -257,7 +257,6 @@ function openSheet(opts) {
   SHEETS.push(sh);
   sheetRender();
   document.documentElement.classList.add('lock');
-  Zef.release();
   wrap.offsetWidth; // чтобы переход начался с закрытого положения
   wrap.classList.add('on');
   bindDrag(sh);
@@ -291,7 +290,6 @@ function closeSheet(all) {
   if (sh.opts.onClose) sh.opts.onClose();
   if (!SHEETS.length) {
     document.documentElement.classList.remove('lock');
-    Zef.wake();
     if (started() && todayStr() !== DRAWN) setTimeout(wake, 0); // пока окно было открыто, наступил новый день
   }
   toastPlace();
@@ -380,7 +378,7 @@ document.addEventListener('click', (e) => {
   const fn = ACT[el.dataset.a];
   if (fn) fn(el, e);
 });
-document.addEventListener('pointerdown', () => { TOUCHED = Date.now(); Zef.wake(); }, { passive: true });
+document.addEventListener('pointerdown', () => { TOUCHED = Date.now(); restOff(); }, { passive: true });
 document.addEventListener('keydown', (e) => {
   TOUCHED = Date.now();
   if ($('.mile')) { if (e.key === 'Escape') Cheer.closeMile(); if (e.key === 'Escape' || e.key.startsWith('Arrow')) return; } // окно серии: дни под ним не листаются
@@ -401,7 +399,6 @@ document.addEventListener('input', onField);
 document.addEventListener('change', onField);
 
 // ---------- кусочки форм ----------
-const fInput = (f, val, ph, more) => '<input type="text" class="inp" data-f="' + f + '" value="' + esc(val) + '" placeholder="' + esc(ph || '') + '" autocomplete="off" autocapitalize="sentences" ' + (more || '') + '>';
 const fSwitch = (on, more) => '<span class="sw"><input type="checkbox"' + (on ? ' checked' : '') + ' ' + (more || '') + '><i></i></span>';
 const fSeg = (f, val, list) => '<div class="seg2" role="tablist">' + list.map(([v, t]) => '<button type="button" role="tab" data-a="seg" data-f="' + f + '" data-v="' + v + '" aria-selected="' + (v === val) + '" class="' + (v === val ? 'on' : '') + '">' + t + '</button>').join('') + '</div>';
 ACT.seg = (el) => { const sh = SHEETS[SHEETS.length - 1]; if (sh && sh.form) { sheetKeep(); sh.form[el.dataset.f] = el.dataset.v; sheetRender(); } };
