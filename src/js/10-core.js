@@ -42,7 +42,7 @@ const Core = (() => {
   const dayWd = (s) => dayMonth(s) + ' (' + WD_SHORT[weekday(s)] + ')'; // «19 декабря (сб)»
 
   // ---------- оценки ----------
-  // Одна мягкая шкала на обе половинки кружка: коралловый → янтарный → салатовый → мятный.
+  // Одна мягкая шкала на питание и спорт: коралловый → янтарный → салатовый → мятный.
   const SCALE = ['', '#F26D5F', '#F5855B', '#F79F59', '#F9B95B', '#F3D262', '#D8DB69', '#B5DA77', '#92D88A', '#77D5A5', '#66D2BE'];
   const REST = '#A493F2';   // день отдыха — спокойный сиреневый, не «плохая оценка»
   const score = (v) => (Number.isInteger(v) && v >= 1 && v <= 10 ? v : 0);
@@ -51,7 +51,7 @@ const Core = (() => {
   const dayOf = (doc, d) => doc.days[d] || emptyDay();
   const rated = (x) => !!x && (x.food > 0 || x.sport > 0 || !!x.rest);
   const hasData = (x) => rated(x) || (!!x && (Object.keys(x.f || {}).length > 0 || !!x.note));
-  // цвета половинок: '' — пусто
+  // цвета двух частей знака дня: l — питание, r — спорт; '' — пусто
   const halves = (x) => ({ l: x ? colorOf(x.food) : '', r: x ? (x.rest ? REST : colorOf(x.sport)) : '' });
   // какой набор фраз подходит оценке
   const cheerKind = (k, v, rest) => (k === 'sport' && rest ? 'rest' : v >= 8 ? k + 'Hi' : v >= 5 ? k + 'Mid' : k + 'Lo');
@@ -60,6 +60,7 @@ const Core = (() => {
   const ID_RE = /^[A-Za-z0-9]{4,20}$/;
   const str = (s, n) => (typeof s === 'string' ? s.replace(/[\u0000-\u0008\u000B-\u001F]/g, '').slice(0, n) : '');
   const num = (n) => (typeof n === 'number' && isFinite(n) ? n : 0);
+  const LOOKS = ['flower', 'rings', 'heart']; // как выглядит день (21-mark); не выбрано — цветок
   // pet — имя персонажа из версий 1–12: сам персонаж убран, а запись, если она есть, бережём
   const blank = () => ({ v: 1, set: { cheer: 1, u: 0 }, groups: {}, factors: {}, days: {} });
   // первый знак целиком (эмодзи бывают из нескольких кодов)
@@ -82,6 +83,7 @@ const Core = (() => {
     if (pet) out.pet = { name: pet, u: num(doc.pet.u) };
     const set = doc.set && typeof doc.set === 'object' ? doc.set : {};
     out.set = { cheer: set.cheer === 0 || set.cheer === false ? 0 : 1, u: num(set.u) };
+    if (LOOKS.includes(set.look)) out.set.look = set.look;
     for (const [id, g] of Object.entries(doc.groups && typeof doc.groups === 'object' ? doc.groups : {})) {
       if (!ID_RE.test(id) || !g || typeof g !== 'object') continue;
       const name = str(g.name, 30).trim();
@@ -120,7 +122,8 @@ const Core = (() => {
     const out = blank();
     const pet = !a.pet || (b.pet && b.pet.u > a.pet.u) ? b.pet : a.pet;
     if (pet) out.pet = pet;
-    out.set = b.set.u > a.set.u ? b.set : a.set;
+    const [set, old] = b.set.u > a.set.u ? [b.set, a.set] : [a.set, b.set];
+    out.set = set.look || !old.look ? set : Object.assign({}, set, { look: old.look }); // на втором устройстве вид дня не выбирали — выбор с первого остаётся
     for (const key of ['groups', 'factors', 'days']) {
       for (const id of new Set([...Object.keys(a[key]), ...Object.keys(b[key])])) {
         const x = a[key][id], y = b[key][id];

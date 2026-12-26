@@ -2,12 +2,12 @@
 const VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '';
 
 // ---------- первый экран ----------
-const INTRO = { food: 9, sport: 0, rest: 1 }; // мятная и сиреневая половинки — как на значке
+const INTRO = { food: 9, sport: 0, rest: 1 }; // мятные лепестки и сиреневая серединка — как на значке
 SCREENS.intro = () => '<div class="intro"><button type="button" class="intro-orb" data-a="intro-orb" aria-label="Balance">' + Orb.html(INTRO, 'big') + '</button>'
   + '<h1>Привет! Это Balance</h1>'
   + '<p class="lead">Отмечай питание и спорт — по-честному и без упрёков. Каждый день — две оценки и то, что на него повлияло.</p>'
   + '<button type="button" class="btn pri wide" data-a="start">Начать</button></div>';
-// приветствие стало видно (после заставки) — кружок наполняется
+// приветствие стало видно (после заставки) — знак дня раскрывается
 function introHello() { Orb.refill($('.intro .orb'), 260); }
 ACT['intro-orb'] = (el) => Orb.react($('.orb', el), 'joy');
 ACT.start = () => {
@@ -21,13 +21,14 @@ ACT.start = () => {
 };
 
 // ---------- настройки ----------
+const MARK_ICON = { flower: 'flower', rings: 'rings', heart: 'heart2' };
 SCREENS.set = () => {
   const n = Core.factors(DOC).length, list = Object.keys(DOC.days).filter((d) => Core.rated(DOC.days[d])).sort(), days = list.length, last = list[days - 1];
   const row = (a, ic, title, val) => '<button type="button" class="frow" data-a="' + a + '">' + icon(ic, 'fi') + '<span class="lab">' + title + '</span><span class="val">' + (val || '') + '</span>' + icon('chevR', 'go') + '</button>';
   return '<header class="top"><div class="top-t"><h1>Настройки</h1></div></header>'
     + '<div class="set-wrap"><div class="card sum-card">' + Orb.html(last ? DOC.days[last] : null, 'mini')
-    + '<span class="sum-t"><b>' + (days ? days + ' ' + Core.plural(days, ['день', 'дня', 'дней']) : 'Пока нет отметок') + '</b><small>' + (days ? 'отмечено с ' + Core.dateText(list[0], todayStr()) : 'Поставь первую оценку — кружок наполнится') + '</small></span></div>'
-    + '<div class="card list">' + row('fx-manage', 'tag', 'Факторы', n ? String(n) : 'нет')
+    + '<span class="sum-t"><b>' + (days ? days + ' ' + Core.plural(days, ['день', 'дня', 'дней']) : 'Пока нет отметок') + '</b><small>' + (days ? 'отмечено с ' + Core.dateText(list[0], todayStr()) : Mark.info.first) + '</small></span></div>'
+    + '<div class="card list">' + row('look', MARK_ICON[Mark.look], 'Вид дня', Mark.info.name) + row('fx-manage', 'tag', 'Факторы', n ? String(n) : 'нет')
     + '<label class="frow">' + icon('heart', 'fi') + '<span class="lab">Поздравления и поддержка</span>' + fSwitch(!!DOC.set.cheer, 'data-set="cheer" aria-label="Поздравления и поддержка"') + '</label>'
     + row('how', 'info', 'Как это устроено') + '</div>'
     + '<div class="card list">' + row('save', 'save', 'Сохранить копию записей') + row('load', 'open', 'Восстановить из копии')
@@ -75,16 +76,38 @@ function importPreview(doc, title) {
 
 // ---------- как это устроено ----------
 ACT.how = () => {
-  const demo = (food, sport, rest) => discHtml({ food, sport, rest }, 'big');
+  const demo = (food, sport, rest) => Mark.disc({ food, sport, rest }, 'big'), M = Mark.info;
   openSheet({
     title: 'Как это устроено',
     body: () => '<div class="how">'
-      + '<div class="how-r">' + demo(9, 4, 0) + '<p><b>Кружок дня</b>Левая половинка — питание, правая — спорт. Цвет — твоя оценка.</p></div>'
+      + '<div class="how-r">' + demo(9, 4, 0) + '<p><b>' + M.title + '</b>' + M.how + '</p></div>'
       + '<div class="how-r"><span class="how-scale">' + Core.SCALE.slice(1).map((c) => '<i style="background:' + c + '"></i>').join('') + '</span><p><b>От 1 до 10</b>Чем зеленее, тем выше оценка. Оценку ставишь ты сама — как чувствуешь.</p></div>'
-      + '<div class="how-r">' + demo(7, 0, 1) + '<p><b>День отдыха</b>Сиреневая половинка. Это не плохая оценка: серию тренировок отдых не рвёт.</p></div>'
+      + '<div class="how-r">' + demo(7, 0, 1) + '<p><b>День отдыха</b>' + M.rest + ' Это не плохая оценка: серию тренировок отдых не рвёт.</p></div>'
       + '<div class="how-r"><span class="how-ic">' + icon('tag') + '</span><p><b>Факторы</b>Сон, самочувствие, стресс — всё, что считаешь важным. В календаре нажми «Выбрать фактор», и дни с ним подсветятся.</p></div>'
       + '<div class="how-r"><span class="how-ic">' + icon('save') + '</span><p><b>Твои записи</b>' + (Cloud.on ? 'Хранятся на этом устройстве. Раз в неделю копия сама сохраняется в облако; ещё её можно сохранить в файл в настройках.' : 'Хранятся только на этом устройстве. Копию можно сохранить в файл в настройках.') + '</p></div></div>',
   });
+};
+
+// ---------- вид дня ----------
+// три вида — на своих последних семи днях (нет записей — на вымышленных); касание — сразу новый вид везде
+ACT.look = () => {
+  const own = Object.keys(DOC.days).filter((d) => Core.rated(DOC.days[d])).sort().slice(-7).map((d) => DOC.days[d]);
+  const week = own.length === 7 ? own : [[8, 6], [7, 0], [9, 8], [6, 5], [8, 7], [9, 0], [10, 9]].map(([food, sport]) => ({ food, sport, rest: sport ? 0 : 1 }));
+  openSheet({
+    title: 'Вид дня',
+    live: true,
+    body: () => '<div class="looks" role="radiogroup" aria-label="Вид дня">' + Object.keys(Mark.LOOKS).map((id) => {
+      const M = Mark.LOOKS[id], on = id === Mark.look;
+      return '<button type="button" class="look' + (on ? ' on' : '') + '" data-a="look-pick" data-id="' + id + '" role="radio" aria-checked="' + on + '">'
+        + '<span class="look-h"><b>' + M.name + '</b><i class="look-r"></i></span><span class="look-w">' + week.map((x) => Mark.disc(x, '', id)).join('') + '</span><small>' + M.how + '</small></button>';
+    }).join('') + '</div>',
+    foot: () => '<button type="button" class="btn wide pri" data-a="sheet-close">Готово</button>',
+  });
+};
+ACT['look-pick'] = (el) => {
+  if (el.dataset.id === Mark.look) return;
+  setLook(el.dataset.id);
+  refresh();
 };
 
 // ---------- факторы: список ----------

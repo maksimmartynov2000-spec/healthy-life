@@ -1,8 +1,8 @@
 // Экран «Календарь»: один сплошной лист, прокручивается вверх и вниз, как обычная страница.
 // Лист сразу на 20 лет в обе стороны, но название и дни рисуются только у месяцев возле экрана (calFill): у остальных —
 // пустое место точной высоты. Поэтому открывается мгновенно, при прокрутке ничего не прыгает и не сбивается.
-// У каждого дня кружок из двух половинок: левая — питание, правая — спорт (сиреневая — день отдыха).
-// Два вида — «Месяц» и «Год» (год в кружках). «Выбрать фактор» подсвечивает дни, где он отмечен, остальные гаснут.
+// У каждого дня свой знак (21-mark): снаружи — питание, внутри — спорт (сиреневый — день отдыха).
+// Два вида — «Месяц» и «Год» (каждый месяц — один рисунок). «Выбрать фактор» подсвечивает дни, где он отмечен, остальные гаснут.
 // Шапка закреплена и при прокрутке не меняется. Ушли от сегодняшнего месяца — появляется «К сегодняшнему дню».
 // Касание дня открывает его в «Сегодня», касание месяца в виде «Год» — этот месяц в виде «Месяц».
 const monthStart = (ym) => ym + '-01';
@@ -62,7 +62,7 @@ function monthDays(ym) {
   for (let i = 0; i < len; i++) {
     const d = Core.addDays(first, i), x = DOC.days[d], fut = d > today, lv = f && x && x.f[f.id] ? x.f[f.id] : 0;
     h += '<button type="button" class="cd' + (d === today ? ' now' : '') + (d === open && d !== today ? ' sel' : '') + (fut ? ' fut' : '') + (lv ? ' hit' : '') + '" data-a="cal-day" data-d="' + d + '" aria-label="' + dayLabel(d, x) + '">'
-      + '<span class="n">' + (i + 1) + '</span>' + discHtml(x, fut ? 'fut' : '') + (lv && f.k === 'lv' ? '<em class="lvd l' + lv + '"><i></i><i></i><i></i></em>' : '') + '</button>';
+      + '<span class="n">' + (i + 1) + '</span>' + Mark.disc(x, fut ? 'fut' : '') + (lv && f.k === 'lv' ? '<em class="lvd l' + lv + '"><i></i><i></i><i></i></em>' : '') + '</button>';
   }
   return h + '</div>';
 }
@@ -73,20 +73,19 @@ function calYears() {
   for (let y = y0; y <= y0 + 2 * CAL_YEARS; y++) h += '<section class="cal-y w5" data-m="' + y + '-01"></section>';
   return h;
 }
-// месяцы года; день — один кружок, две половинки нарисованы фоном (в году их 365 — так втрое легче)
+// месяцы года: каждый — один рисунок (Mark.month), всегда на 6 недель — месяцы одной высоты
 function yearMonths(y) {
   const today = todayStr(), now = today.slice(0, 7), f = calFactor();
   let h = '<h2 class="cal-yh' + (y === +now.slice(0, 4) ? ' cur' : '') + '">' + y + '</h2><div class="cal-yg">';
   for (let mo = 1; mo <= 12; mo++) {
     const ym = y + '-' + String(mo).padStart(2, '0'), first = monthStart(ym), lead = Core.weekday(first), len = Core.monthLen(ym);
-    h += '<button type="button" class="ym' + (ym === now ? ' cur' : '') + '" data-a="cal-month" data-m="' + ym + '" aria-label="' + Core.MONTHS[mo - 1] + ' ' + y + '"><b>' + Core.MONTHS[mo - 1] + '</b><span class="mg">';
-    for (let i = 0; i < lead; i++) h += '<i></i>';
+    h += '<button type="button" class="ym' + (ym === now ? ' cur' : '') + '" data-a="cal-month" data-m="' + ym + '" aria-label="' + Core.MONTHS[mo - 1] + ' ' + y + '"><b>' + Core.MONTHS[mo - 1] + '</b>';
+    const days = [];
     for (let i = 0; i < len; i++) {
-      const d = Core.addDays(first, i), x = DOC.days[d], c = x ? Core.halves(x) : null;
-      h += '<i class="md' + (d === today ? ' now' : '') + (d > today ? ' fut' : '') + (f && x && x.f[f.id] ? ' hit' : '') + '"' + (c && (c.l || c.r) ? ' style="' + (c.l ? '--dl:' + c.l + ';' : '') + (c.r ? '--dr:' + c.r : '') + '"' : '') + '></i>';
+      const d = Core.addDays(first, i), x = DOC.days[d], c = Core.halves(x);
+      days.push({ i: lead + i, l: c.l, r: c.r, fut: d > today, now: d === today, hit: !!(f && x && x.f[f.id]) });
     }
-    for (let i = lead + len; i < 42; i++) h += '<i></i>'; // всегда 6 недель: месяцы одной высоты
-    h += '</span></button>';
+    h += Mark.month(days, !!f) + '</button>';
   }
   return h + '</div>';
 }

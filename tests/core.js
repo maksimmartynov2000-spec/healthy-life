@@ -39,9 +39,9 @@ eq([0, 1, 10, 11, -1, 5.5, '7', null].map(Core.score), [0, 1, 10, 0, 0, 0, 0, 0]
 eq(Core.SCALE.length, 11, 'десять цветов шкалы');
 ok(new Set(Core.SCALE.slice(1)).size === 10 && Core.SCALE.slice(1).every((c) => /^#[0-9A-F]{6}$/.test(c)), 'цвета шкалы разные');
 ok(!Core.SCALE.includes(Core.REST), 'цвет отдыха не совпадает со шкалой');
-eq(Core.halves({ food: 8, sport: 0, rest: 1 }), { l: Core.SCALE[8], r: Core.REST }, 'половинки: питание и отдых');
-eq(Core.halves({ food: 0, sport: 3, rest: 0 }), { l: '', r: Core.SCALE[3] }, 'половинки: только спорт');
-eq(Core.halves(undefined), { l: '', r: '' }, 'половинки пустого дня');
+eq(Core.halves({ food: 8, sport: 0, rest: 1 }), { l: Core.SCALE[8], r: Core.REST }, 'цвета дня: питание и отдых');
+eq(Core.halves({ food: 0, sport: 3, rest: 0 }), { l: '', r: Core.SCALE[3] }, 'цвета дня: только спорт');
+eq(Core.halves(undefined), { l: '', r: '' }, 'цвета пустого дня');
 ok(Core.rated({ food: 0, sport: 0, rest: 1 }) && !Core.rated({ food: 0, sport: 0, rest: 0 }) && !Core.rated(undefined), 'есть ли оценка');
 ok(Core.hasData({ food: 0, sport: 0, rest: 0, f: { a: 1 }, note: '' }) && Core.hasData({ food: 0, sport: 0, rest: 0, f: {}, note: 'x' }) && !Core.hasData(Core.emptyDay()), 'есть ли записи');
 eq([['food', 9, 0], ['food', 8, 0], ['food', 7, 0], ['food', 5, 0], ['food', 4, 0], ['sport', 1, 0], ['sport', 0, 1], ['sport', 10, 0]].map((a) => Core.cheerKind(...a)), ['foodHi', 'foodHi', 'foodMid', 'foodMid', 'foodLo', 'sportLo', 'rest', 'sportHi'], 'какие фразы подходят оценке');
@@ -116,6 +116,11 @@ eq([['food', 9, 0], ['food', 8, 0], ['food', 7, 0], ['food', 5, 0], ['food', 4, 
   eq([Core.merge(j, two), Core.merge(j, one)], [j, j], 'и дальше объединять можно сколько угодно');
   eq(Core.mergeStats(one, two).newFactors, 0, 'такой же фактор новым не считается');
   eq(Core.merge(a, Core.blank()), Core.clean(a), 'вливание пустой копии ничего не меняет');
+  // вид дня: только из трёх известных; при объединении не теряется
+  eq(['flower', 'rings', 'heart', 'half', 5, undefined].map((look) => Core.clean({ set: { cheer: 0, look, u: 3 } }).set), [{ cheer: 0, u: 3, look: 'flower' }, { cheer: 0, u: 3, look: 'rings' }, { cheer: 0, u: 3, look: 'heart' }, { cheer: 0, u: 3 }, { cheer: 0, u: 3 }, { cheer: 0, u: 3 }], 'вид дня: незнакомый отбрасывается');
+  const la = { set: { cheer: 1, look: 'heart', u: 5 } }, lb = { set: { cheer: 0, u: 9 } }, lc = { set: { cheer: 1, look: 'rings', u: 7 } };
+  eq([Core.merge(la, lb).set, Core.merge(lb, la).set], [{ cheer: 0, u: 9, look: 'heart' }, { cheer: 0, u: 9, look: 'heart' }], 'вид дня выбран на одном устройстве — остаётся');
+  eq([Core.merge(la, lc).set.look, Core.merge(lc, la).set.look], ['rings', 'rings'], 'вид дня: побеждает выбранный позже');
   const st = Core.mergeStats(a, b);
   eq(st, { days: 3, newDays: 1, changed: 1, factors: 2, newFactors: 1, from: '2026-12-01', to: '2026-12-03' }, 'что изменится при восстановлении');
   eq(Core.mergeStats(m, a).newDays + Core.mergeStats(m, a).changed + Core.mergeStats(m, a).newFactors, 0, 'после объединения менять нечего');
